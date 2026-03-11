@@ -286,54 +286,39 @@ function MigrationEconomicsTab({ migrationEconomics, revenueProtection }: { migr
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-muted-foreground" />
-              Migration Cost vs Benefit
+              Intervention ROI
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-6 pt-2">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span>Revenue Protected (Interventions)</span>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">${revenueProtection.revenueProtected.toLocaleString()}</span>
-                </div>
-                <div className="h-3 bg-muted rounded-full overflow-hidden">
-                  <div
-                    className="h-3 rounded-full bg-emerald-500"
-                    style={{ width: `${Math.min((revenueProtection.revenueProtected / Math.max(migrationEconomics.migrationPotentialRevenue, 1)) * 100, 100)}%` }}
-                  />
-                </div>
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={[
+                { name: "Revenue Protected", value: revenueProtection.revenueProtected },
+                { name: "Intervention Cost", value: revenueProtection.interventionCost },
+                { name: "Net Benefit", value: revenueProtection.revenueProtected - revenueProtection.interventionCost },
+              ]} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
+                <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}K`} />
+                <YAxis dataKey="name" type="category" width={130} tick={{ fontSize: 11 }} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v: number) => [`$${v.toLocaleString()}`, ""]} />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+                  <Cell fill="hsl(140, 60%, 35%)" />
+                  <Cell fill="#ef4444" />
+                  <Cell fill="hsl(210, 75%, 38%)" />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+            <div className="mt-2 pt-3 border-t grid grid-cols-2 gap-4 text-center">
+              <div>
+                <p className="text-xs text-muted-foreground">ROI Multiple</p>
+                <p className="text-lg font-bold" data-testid="text-intervention-roi">
+                  {revenueProtection.interventionCost > 0 ? `${(revenueProtection.revenueProtected / revenueProtection.interventionCost).toFixed(1)}x` : "N/A"}
+                </p>
               </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span>Intervention Cost</span>
-                  <span className="font-semibold text-red-600 dark:text-red-400">${revenueProtection.interventionCost.toLocaleString()}</span>
-                </div>
-                <div className="h-3 bg-muted rounded-full overflow-hidden">
-                  <div
-                    className="h-3 rounded-full bg-red-500"
-                    style={{ width: `${Math.min((revenueProtection.interventionCost / Math.max(migrationEconomics.migrationPotentialRevenue, 1)) * 100, 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span>Migration Revenue Potential</span>
-                  <span className="font-semibold text-amber-600 dark:text-amber-400">${migrationEconomics.migrationPotentialRevenue.toLocaleString()}</span>
-                </div>
-                <div className="h-3 bg-muted rounded-full overflow-hidden">
-                  <div className="h-3 rounded-full bg-amber-500" style={{ width: "100%" }} />
-                </div>
-              </div>
-
-              <div className="pt-2 border-t">
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span className="font-medium">Net Benefit</span>
-                  <span className="font-bold text-lg">
-                    ${(revenueProtection.revenueProtected - revenueProtection.interventionCost).toLocaleString()}
-                  </span>
-                </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Migration Potential</p>
+                <p className="text-lg font-bold text-amber-600 dark:text-amber-400" data-testid="text-migration-potential">
+                  ${(migrationEconomics.migrationPotentialRevenue / 1000).toFixed(0)}K
+                </p>
               </div>
             </div>
           </CardContent>
