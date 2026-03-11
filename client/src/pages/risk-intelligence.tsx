@@ -249,9 +249,9 @@ function CustomerRiskExplorerTab() {
           </div>
         </CardHeader>
         <CardContent>
-          <ScrollArea className="h-[450px]">
+          <div className="overflow-auto max-h-[450px]">
             <Table>
-              <TableHeader>
+              <TableHeader className="sticky top-0 bg-background z-10">
                 <TableRow>
                   <TableHead className="text-xs">Account</TableHead>
                   <TableHead className="text-xs">Customer</TableHead>
@@ -291,7 +291,7 @@ function CustomerRiskExplorerTab() {
                 ))}
               </TableBody>
             </Table>
-          </ScrollArea>
+          </div>
           <p className="text-xs text-muted-foreground mt-2" data-testid="text-results-count">
             Showing {Math.min(filtered.length, 50)} of {filtered.length} results
           </p>

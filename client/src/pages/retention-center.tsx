@@ -210,9 +210,9 @@ export default function RetentionCenter() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <ScrollArea className="h-[450px]">
+              <div className="overflow-auto max-h-[450px]">
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="sticky top-0 bg-background z-10">
                     <TableRow>
                       <TableHead className="text-xs">Customer</TableHead>
                       <TableHead className="text-xs">Risk</TableHead>
@@ -331,7 +331,7 @@ export default function RetentionCenter() {
                       })}
                   </TableBody>
                 </Table>
-              </ScrollArea>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -440,9 +440,9 @@ export default function RetentionCenter() {
               />
             </CardHeader>
             <CardContent>
-              <ScrollArea className="h-[400px]">
+              <div className="overflow-auto max-h-[400px]">
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="sticky top-0 bg-background z-10">
                     <TableRow>
                       <TableHead className="text-xs">ID</TableHead>
                       <TableHead className="text-xs">Customer</TableHead>
@@ -530,7 +530,7 @@ export default function RetentionCenter() {
                     })}
                   </TableBody>
                 </Table>
-              </ScrollArea>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -695,9 +695,9 @@ export default function RetentionCenter() {
               <CardTitle className="text-sm font-semibold">Recently Completed Actions</CardTitle>
             </CardHeader>
             <CardContent>
-              <ScrollArea className="h-[300px]">
+              <div className="overflow-auto max-h-[300px]">
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="sticky top-0 bg-background z-10">
                     <TableRow>
                       <TableHead className="text-xs">ID</TableHead>
                       <TableHead className="text-xs">Customer</TableHead>
@@ -743,7 +743,7 @@ export default function RetentionCenter() {
                     ))}
                   </TableBody>
                 </Table>
-              </ScrollArea>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

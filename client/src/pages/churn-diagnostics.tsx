@@ -317,9 +317,9 @@ function SegmentIntelligence({ segData, segments }: { segData: any; segments: an
           </div>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[400px]">
             <Table>
-              <TableHeader>
+              <TableHeader className="sticky top-0 bg-background z-10">
                 <TableRow>
                   <TableHead>{selectedSegType.label}</TableHead>
                   <TableHead className="text-right">Total</TableHead>
@@ -383,9 +383,9 @@ function DriverAnalysis({ drivers }: { drivers: any }) {
             <CardTitle className="text-sm font-semibold">Driver Impact by Region</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[400px]">
               <Table>
-                <TableHeader>
+                <TableHeader className="sticky top-0 bg-background z-10">
                   <TableRow>
                     <TableHead>Region</TableHead>
                     <TableHead className="text-right">Churn Rate</TableHead>
@@ -417,9 +417,9 @@ function DriverAnalysis({ drivers }: { drivers: any }) {
             <CardTitle className="text-sm font-semibold">Driver Impact by Value Segment</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[400px]">
               <Table>
-                <TableHeader>
+                <TableHeader className="sticky top-0 bg-background z-10">
                   <TableRow>
                     <TableHead>Segment</TableHead>
                     <TableHead className="text-right">Churn Rate</TableHead>

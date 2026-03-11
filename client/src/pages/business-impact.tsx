@@ -204,9 +204,9 @@ function ROIAnalysisTab({ roiByAction }: { roiByAction: any[] }) {
             <CardTitle className="text-sm font-semibold">Action Performance Summary</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[400px]">
               <table className="w-full text-sm" data-testid="table-action-performance">
-                <thead>
+                <thead className="sticky top-0 bg-background z-10">
                   <tr className="border-b">
                     <th className="text-left py-2 pr-4 font-medium text-muted-foreground">Action Type</th>
                     <th className="text-right py-2 px-4 font-medium text-muted-foreground">Count</th>
