@@ -25,6 +25,9 @@ function rand(min: number, max: number) {
 function randFloat(min: number, max: number, decimals = 2) {
   return parseFloat((Math.random() * (max - min) + min).toFixed(decimals));
 }
+function randInt(min: number, max: number) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
 function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
@@ -161,6 +164,11 @@ export async function seedDatabase() {
       actionCategory: actionType,
     });
 
+    const status = pick(["pending", "in_progress", "completed", "declined"]);
+    const outcome = (status === "completed" || status === "declined") ? pick(["retained", "churned", "downgraded"]) : null;
+    const createdAt = new Date(Date.now() - randInt(30, 90) * 86400000);
+    const executedAt = (status === "completed") ? new Date(createdAt.getTime() + randInt(1, 14) * 86400000) : null;
+
     recRecords.push({
       customerId: idx + 1,
       predictionId: predRecords.length,
@@ -169,8 +177,10 @@ export async function seedDatabase() {
       priority: cust.churnRiskScore > 0.7 ? "Critical" : cust.churnRiskScore > 0.5 ? "High" : "Medium",
       estimatedImpact: cust.monthlyRevenue * 12 * cust.churnRiskScore,
       estimatedCost: randFloat(50, 500),
-      status: pick(["pending", "in_progress", "completed", "declined"]),
-      outcome: Math.random() > 0.6 ? pick(["retained", "churned", "downgraded"]) : null,
+      status,
+      outcome,
+      executedAt,
+      createdAt,
     });
   }
 

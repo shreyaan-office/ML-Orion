@@ -256,7 +256,7 @@ export class DatabaseStorage implements IStorage {
 
     const allRecs = await db.select().from(recommendations);
     const runningActions = allRecs.filter(r => r.status === "in_progress");
-    const completedSaves = allRecs.filter(r => r.status === "completed" && r.outcome === "saved");
+    const completedSaves = allRecs.filter(r => r.status === "completed" && r.outcome === "retained");
 
     const revenueAtRisk = atRisk.reduce((s, c) => s + (c.monthlyRevenue || 0), 0) * 12;
     const retentionRate = allRecs.length > 0 ? (completedSaves.length / Math.max(allRecs.filter(r => r.status === "completed").length, 1) * 100) : 0;
@@ -495,7 +495,7 @@ export class DatabaseStorage implements IStorage {
     };
 
     const completedRecs = enrichedRecs.filter(r => r.status === "completed");
-    const savedRecs = completedRecs.filter(r => r.outcome === "saved");
+    const savedRecs = completedRecs.filter(r => r.outcome === "retained");
 
     const tracker = {
       actionsTriggered: allRecs.length,
@@ -519,7 +519,7 @@ export class DatabaseStorage implements IStorage {
     const customerMap = new Map(allCustomers.map(c => [c.id, c]));
 
     const completedRecs = allRecs.filter(r => r.status === "completed");
-    const savedRecs = completedRecs.filter(r => r.outcome === "saved");
+    const savedRecs = completedRecs.filter(r => r.outcome === "retained");
 
     const revenueProtected = savedRecs.reduce((s, r) => s + (r.estimatedImpact || 0), 0);
     const interventionCost = completedRecs.reduce((s, r) => s + (r.estimatedCost || 0), 0);
@@ -531,7 +531,7 @@ export class DatabaseStorage implements IStorage {
       if (!byActionType[t]) byActionType[t] = { count: 0, cost: 0, impact: 0, saved: 0 };
       byActionType[t].count++;
       byActionType[t].cost += r.estimatedCost || 0;
-      if (r.outcome === "saved") {
+      if (r.outcome === "retained") {
         byActionType[t].impact += r.estimatedImpact || 0;
         byActionType[t].saved++;
       }
