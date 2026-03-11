@@ -33,6 +33,60 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/analytics/command-center", async (_req, res) => {
+    try {
+      const data = await storage.getCommandCenterData();
+      res.json(data);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/analytics/churn-diagnostics", async (_req, res) => {
+    try {
+      const data = await storage.getChurnDiagnostics();
+      res.json(data);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/analytics/risk-intelligence", async (_req, res) => {
+    try {
+      const data = await storage.getRiskIntelligence();
+      res.json(data);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/analytics/retention", async (_req, res) => {
+    try {
+      const data = await storage.getRetentionData();
+      res.json(data);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/analytics/business-impact", async (_req, res) => {
+    try {
+      const data = await storage.getBusinessImpact();
+      res.json(data);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/analytics/strategy", async (_req, res) => {
+    try {
+      const data = await storage.getStrategyInsights();
+      res.json(data);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/customers", async (req, res) => {
     try {
       const allCustomers = await storage.getCustomers();

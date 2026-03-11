@@ -81,6 +81,22 @@ export default {
           busy: "rgb(239 68 68)",
           offline: "rgb(156 163 175)",
         },
+        risk: {
+          high: "hsl(var(--risk-high) / <alpha-value>)",
+          "high-foreground": "hsl(var(--risk-high-foreground) / <alpha-value>)",
+          medium: "hsl(var(--risk-medium) / <alpha-value>)",
+          "medium-foreground": "hsl(var(--risk-medium-foreground) / <alpha-value>)",
+          low: "hsl(var(--risk-low) / <alpha-value>)",
+          "low-foreground": "hsl(var(--risk-low-foreground) / <alpha-value>)",
+        },
+        copper: {
+          DEFAULT: "hsl(var(--copper) / <alpha-value>)",
+          foreground: "hsl(var(--copper-foreground) / <alpha-value>)",
+        },
+        navy: {
+          DEFAULT: "hsl(var(--navy) / <alpha-value>)",
+          foreground: "hsl(var(--navy-foreground) / <alpha-value>)",
+        },
       },
       fontFamily: {
         sans: ["var(--font-sans)"],

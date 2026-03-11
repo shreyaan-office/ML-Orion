@@ -1,7 +1,9 @@
 import { useLocation, Link } from "wouter";
 import {
   LayoutDashboard, TrendingDown, Brain, Target, Upload, ClipboardCheck,
-  BarChart3, GitBranch, Cpu, Rocket, ChevronDown
+  BarChart3, GitBranch, Cpu, Rocket, ChevronDown, Activity, Search,
+  AlertTriangle, Shield, Users, Zap, DollarSign, PieChart, ArrowRightLeft,
+  Globe, Wifi, LineChart, Layers, Eye, Crosshair, BriefcaseBusiness
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -11,11 +13,37 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
 
-const businessItems = [
-  { title: "Dashboard", url: "/", icon: LayoutDashboard },
-  { title: "Descriptive Analytics", url: "/descriptive", icon: TrendingDown },
-  { title: "Predictive Analytics", url: "/predictive", icon: Brain },
-  { title: "Prescriptive Analytics", url: "/prescriptive", icon: Target },
+const commandCenterItem = { title: "Command Center", url: "/", icon: LayoutDashboard };
+
+const churnDiagnosticsItems = [
+  { title: "Pattern Explorer", url: "/churn-diagnostics/patterns", icon: LineChart },
+  { title: "Segment Intelligence", url: "/churn-diagnostics/segments", icon: Layers },
+  { title: "Driver Analysis", url: "/churn-diagnostics/drivers", icon: Activity },
+  { title: "Financial Impact", url: "/churn-diagnostics/financial", icon: DollarSign },
+];
+
+const riskIntelligenceItems = [
+  { title: "Risk Overview", url: "/risk-intelligence/overview", icon: Shield },
+  { title: "Customer Risk Explorer", url: "/risk-intelligence/explorer", icon: Search },
+  { title: "Early Warning Signals", url: "/risk-intelligence/warnings", icon: AlertTriangle },
+];
+
+const retentionItems = [
+  { title: "Recommended Actions", url: "/retention/actions", icon: Target },
+  { title: "Intervention Queue", url: "/retention/queue", icon: Zap },
+  { title: "Execution Tracker", url: "/retention/tracker", icon: Eye },
+];
+
+const businessImpactItems = [
+  { title: "Revenue Protection", url: "/business-impact/revenue", icon: DollarSign },
+  { title: "ROI Analysis", url: "/business-impact/roi", icon: PieChart },
+  { title: "Migration Economics", url: "/business-impact/migration", icon: ArrowRightLeft },
+];
+
+const strategyItems = [
+  { title: "Competitive Landscape", url: "/strategy/competitive", icon: Globe },
+  { title: "Network Health Impact", url: "/strategy/network", icon: Wifi },
+  { title: "Migration Intelligence", url: "/strategy/migration", icon: ArrowRightLeft },
 ];
 
 const mlItems = [
@@ -26,6 +54,57 @@ const mlItems = [
   { title: "Modelling", url: "/ml/modelling", icon: Cpu },
   { title: "ML/AI Ops", url: "/ml/ops", icon: Rocket },
 ];
+
+interface NavItem {
+  title: string;
+  url: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+function NavGroup({
+  label,
+  items,
+  location,
+  defaultOpen = true,
+}: {
+  label: string;
+  items: NavItem[];
+  location: string;
+  defaultOpen?: boolean;
+}) {
+  const isActive = items.some((item) => location === item.url || location.startsWith(item.url + "/"));
+
+  return (
+    <Collapsible defaultOpen={defaultOpen || isActive}>
+      <SidebarGroup>
+        <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
+          <SidebarGroupLabel className="flex-1 text-left">{label}</SidebarGroupLabel>
+          <ChevronDown className="w-3 h-3 text-muted-foreground mr-2" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {items.map((item) => (
+                <SidebarMenuItem key={item.title}>
+                  <SidebarMenuButton
+                    asChild
+                    data-active={location === item.url}
+                    data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}
+                  >
+                    <Link href={item.url}>
+                      <item.icon className="w-4 h-4" />
+                      <span>{item.title}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
+  );
+}
 
 export function AppSidebar() {
   const [location] = useLocation();
@@ -44,32 +123,32 @@ export function AppSidebar() {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <Collapsible defaultOpen>
-          <SidebarGroup>
-            <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
-              <SidebarGroupLabel className="flex-1 text-left">Business Analytics</SidebarGroupLabel>
-              <ChevronDown className="w-3 h-3 text-muted-foreground mr-2" />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {businessItems.map((item) => (
-                    <SidebarMenuItem key={item.title}>
-                      <SidebarMenuButton asChild data-active={location === item.url} data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}>
-                        <Link href={item.url}>
-                          <item.icon className="w-4 h-4" />
-                          <span>{item.title}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </CollapsibleContent>
-          </SidebarGroup>
-        </Collapsible>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  data-active={location === "/"}
+                  data-testid="nav-command-center"
+                >
+                  <Link href="/">
+                    <LayoutDashboard className="w-4 h-4" />
+                    <span>Command Center</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-        <Collapsible defaultOpen>
+        <NavGroup label="Churn Diagnostics" items={churnDiagnosticsItems} location={location} />
+        <NavGroup label="Customer Risk Intelligence" items={riskIntelligenceItems} location={location} />
+        <NavGroup label="Retention Action Center" items={retentionItems} location={location} />
+        <NavGroup label="Business Impact" items={businessImpactItems} location={location} />
+        <NavGroup label="Strategy Insights" items={strategyItems} location={location} />
+
+        <Collapsible defaultOpen={location.startsWith("/ml/")}>
           <SidebarGroup>
             <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
               <SidebarGroupLabel className="flex-1 text-left">ML Workflow</SidebarGroupLabel>
@@ -80,7 +159,11 @@ export function AppSidebar() {
                 <SidebarMenu>
                   {mlItems.map((item, idx) => (
                     <SidebarMenuItem key={item.title}>
-                      <SidebarMenuButton asChild data-active={location === item.url} data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}>
+                      <SidebarMenuButton
+                        asChild
+                        data-active={location === item.url}
+                        data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}
+                      >
                         <Link href={item.url}>
                           <item.icon className="w-4 h-4" />
                           <span>{item.title}</span>

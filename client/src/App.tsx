@@ -7,24 +7,27 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import NotFound from "@/pages/not-found";
 import Dashboard from "@/pages/dashboard";
-import DescriptiveAnalytics from "@/pages/descriptive";
-import PredictiveAnalytics from "@/pages/predictive";
-import PrescriptiveAnalytics from "@/pages/prescriptive";
+import ChurnDiagnostics from "@/pages/churn-diagnostics";
+import RiskIntelligence from "@/pages/risk-intelligence";
+import RetentionCenter from "@/pages/retention-center";
+import BusinessImpact from "@/pages/business-impact";
+import StrategyInsights from "@/pages/strategy-insights";
 import MLUpload from "@/pages/ml-upload";
 import MLQuality from "@/pages/ml-quality";
 import MLEDA from "@/pages/ml-eda";
 import MLFeatures from "@/pages/ml-features";
 import MLModelling from "@/pages/ml-modelling";
 import MLOps from "@/pages/ml-ops";
-import { ScrollArea } from "@/components/ui/scroll-area";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Dashboard} />
-      <Route path="/descriptive" component={DescriptiveAnalytics} />
-      <Route path="/predictive" component={PredictiveAnalytics} />
-      <Route path="/prescriptive" component={PrescriptiveAnalytics} />
+      <Route path="/churn-diagnostics/:tab?" component={ChurnDiagnostics} />
+      <Route path="/risk-intelligence/:tab?" component={RiskIntelligence} />
+      <Route path="/retention/:tab?" component={RetentionCenter} />
+      <Route path="/business-impact/:tab?" component={BusinessImpact} />
+      <Route path="/strategy/:tab?" component={StrategyInsights} />
       <Route path="/ml/upload" component={MLUpload} />
       <Route path="/ml/quality" component={MLQuality} />
       <Route path="/ml/eda" component={MLEDA} />
@@ -37,7 +40,7 @@ function Router() {
 }
 
 const sidebarStyle = {
-  "--sidebar-width": "16rem",
+  "--sidebar-width": "17rem",
   "--sidebar-width-icon": "3rem",
 };
 
