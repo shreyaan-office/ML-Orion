@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TrendingDown, DollarSign, AlertTriangle, BarChart3 } from "lucide-react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -170,7 +172,18 @@ function PatternExplorer({ patterns }: { patterns: any }) {
   );
 }
 
+const SEGMENT_TYPES = [
+  { value: "valueTier", label: "Value Tier", dataKey: "byValueTier" },
+  { value: "bundle", label: "Bundle Type", dataKey: "byBundle" },
+  { value: "region", label: "Region", dataKey: "byRegion" },
+  { value: "contract", label: "Contract Status", dataKey: "byContract" },
+];
+
 function SegmentIntelligence({ segData, segments }: { segData: any; segments: any }) {
+  const [gridSegmentType, setGridSegmentType] = useState("valueTier");
+  const selectedSegType = SEGMENT_TYPES.find(s => s.value === gridSegmentType)!;
+  const gridData = segData?.[selectedSegType.dataKey] || [];
+
   return (
     <>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -285,43 +298,55 @@ function SegmentIntelligence({ segData, segments }: { segData: any; segments: an
         </CardContent>
       </Card>
 
-      {segData?.byRegion && (
-        <Card>
-          <CardHeader className="pb-2">
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between">
             <CardTitle className="text-sm font-semibold">Segment Grid</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Segment</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
-                    <TableHead className="text-right">Churned</TableHead>
-                    <TableHead className="text-right">Churn Rate</TableHead>
-                    <TableHead className="text-right">Avg Revenue</TableHead>
+            <Select value={gridSegmentType} onValueChange={setGridSegmentType}>
+              <SelectTrigger className="w-[180px] h-8 text-xs" data-testid="select-segment-type">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SEGMENT_TYPES.map(st => (
+                  <SelectItem key={st.value} value={st.value} data-testid={`option-segment-${st.value}`}>
+                    {st.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{selectedSegType.label}</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right">Churned</TableHead>
+                  <TableHead className="text-right">Churn Rate</TableHead>
+                  <TableHead className="text-right">Avg Revenue</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {gridData.map((seg: any) => (
+                  <TableRow key={seg.name} data-testid={`row-segment-${seg.name}`}>
+                    <TableCell className="font-medium">{seg.name}</TableCell>
+                    <TableCell className="text-right">{seg.total}</TableCell>
+                    <TableCell className="text-right">{seg.churned}</TableCell>
+                    <TableCell className="text-right">
+                      <Badge variant={seg.churnRate > 30 ? "destructive" : "secondary"} className="text-xs">
+                        {seg.churnRate}%
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">${seg.avgRevenue}</TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(segData.byValueTier || []).map((seg: any) => (
-                    <TableRow key={seg.name} data-testid={`row-segment-${seg.name}`}>
-                      <TableCell className="font-medium">{seg.name}</TableCell>
-                      <TableCell className="text-right">{seg.total}</TableCell>
-                      <TableCell className="text-right">{seg.churned}</TableCell>
-                      <TableCell className="text-right">
-                        <Badge variant={seg.churnRate > 30 ? "destructive" : "secondary"} className="text-xs">
-                          {seg.churnRate}%
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">${seg.avgRevenue}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
     </>
   );
 }
