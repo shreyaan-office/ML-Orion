@@ -122,22 +122,29 @@ export async function seedDatabase() {
   }
 
   const batchSize = 100;
+  const insertedIds: number[] = [];
   for (let i = 0; i < customerRecords.length; i += batchSize) {
-    await db.insert(customers).values(customerRecords.slice(i, i + batchSize));
+    const batch = await db.insert(customers).values(customerRecords.slice(i, i + batchSize)).returning({ id: customers.id });
+    insertedIds.push(...batch.map(r => r.id));
   }
 
-  if (churnEventRecords.length > 0) {
-    for (let i = 0; i < churnEventRecords.length; i += batchSize) {
-      await db.insert(churnEvents).values(churnEventRecords.slice(i, i + batchSize));
+  const churnEventRecordsWithIds = churnEventRecords.map(ce => {
+    const originalIdx = ce.customerId - 1;
+    return { ...ce, customerId: insertedIds[originalIdx] };
+  });
+  if (churnEventRecordsWithIds.length > 0) {
+    for (let i = 0; i < churnEventRecordsWithIds.length; i += batchSize) {
+      await db.insert(churnEvents).values(churnEventRecordsWithIds.slice(i, i + batchSize));
     }
   }
 
-  const activeCustomers = customerRecords.filter(c => !c.isChurned && c.churnRiskScore > 0.3);
+  const activeCustomers = customerRecords
+    .map((c, i) => ({ ...c, dbId: insertedIds[i] }))
+    .filter(c => !c.isChurned && c.churnRiskScore > 0.3);
   const predRecords: any[] = [];
   const recRecords: any[] = [];
 
   for (const cust of activeCustomers.slice(0, 200)) {
-    const idx = customerRecords.indexOf(cust);
     const drivers: any[] = [];
     if (cust.fiberAvailable) drivers.push({ driver: "Fiber Available at Address", impact: randFloat(0.1, 0.25), direction: "positive" });
     if (cust.competitorAvailable) drivers.push({ driver: "Competitor Presence", impact: randFloat(0.08, 0.2), direction: "positive" });
@@ -156,7 +163,7 @@ export async function seedDatabase() {
 
     predRecords.push({
       modelId: 1,
-      customerId: idx + 1,
+      customerId: cust.dbId,
       churnProbability: cust.churnRiskScore,
       riskCategory: cust.churnRiskCategory,
       topDrivers: drivers,
@@ -170,7 +177,7 @@ export async function seedDatabase() {
     const executedAt = (status === "completed") ? new Date(createdAt.getTime() + randInt(1, 14) * 86400000) : null;
 
     recRecords.push({
-      customerId: idx + 1,
+      customerId: cust.dbId,
       predictionId: predRecords.length,
       actionType,
       description: action,
