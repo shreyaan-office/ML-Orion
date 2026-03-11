@@ -263,9 +263,9 @@ export class DatabaseStorage implements IStorage {
 
     const riskDist = { low: 0, medium: 0, high: 0 };
     active.forEach(c => {
-      const cat = (c.churnRiskCategory || "low").toLowerCase();
-      if (cat === "high") riskDist.high++;
-      else if (cat === "medium") riskDist.medium++;
+      const score = c.churnRiskScore || 0;
+      if (score > 0.6) riskDist.high++;
+      else if (score > 0.3) riskDist.medium++;
       else riskDist.low++;
     });
 
@@ -413,20 +413,22 @@ export class DatabaseStorage implements IStorage {
     const allCustomers = await db.select().from(customers);
     const active = allCustomers.filter(c => !c.isChurned);
 
+    const scoreToCategory = (score: number): "low" | "medium" | "high" => {
+      if (score > 0.6) return "high";
+      if (score > 0.3) return "medium";
+      return "low";
+    };
+
     const riskDist = { low: 0, medium: 0, high: 0 };
     active.forEach(c => {
-      const cat = (c.churnRiskCategory || "low").toLowerCase();
-      if (cat === "high") riskDist.high++;
-      else if (cat === "medium") riskDist.medium++;
-      else riskDist.low++;
+      riskDist[scoreToCategory(c.churnRiskScore || 0)]++;
     });
 
     const riskByRegion: Record<string, { low: number; medium: number; high: number }> = {};
     active.forEach(c => {
       const r = c.region || "Unknown";
       if (!riskByRegion[r]) riskByRegion[r] = { low: 0, medium: 0, high: 0 };
-      const cat = (c.churnRiskCategory || "low").toLowerCase() as "low" | "medium" | "high";
-      riskByRegion[r][cat]++;
+      riskByRegion[r][scoreToCategory(c.churnRiskScore || 0)]++;
     });
 
     const riskByTenure: Record<string, { low: number; medium: number; high: number; total: number }> = {};
@@ -434,8 +436,7 @@ export class DatabaseStorage implements IStorage {
     active.forEach(c => {
       const b = tenureLabels(c.tenureMonths || 0);
       if (!riskByTenure[b]) riskByTenure[b] = { low: 0, medium: 0, high: 0, total: 0 };
-      const cat = (c.churnRiskCategory || "low").toLowerCase() as "low" | "medium" | "high";
-      riskByTenure[b][cat]++;
+      riskByTenure[b][scoreToCategory(c.churnRiskScore || 0)]++;
       riskByTenure[b].total++;
     });
 
