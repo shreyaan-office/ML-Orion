@@ -12,12 +12,20 @@ import RiskIntelligence from "@/pages/risk-intelligence";
 import RetentionCenter from "@/pages/retention-center";
 import BusinessImpact from "@/pages/business-impact";
 import StrategyInsights from "@/pages/strategy-insights";
-import MLUpload from "@/pages/ml-upload";
-import MLQuality from "@/pages/ml-quality";
-import MLEDA from "@/pages/ml-eda";
-import MLFeatures from "@/pages/ml-features";
-import MLModelling from "@/pages/ml-modelling";
-import MLOps from "@/pages/ml-ops";
+import OrionPortfolio from "@/pages/orion-portfolio";
+import OrionPipeline from "@/pages/orion-pipeline";
+import OrionOnboarding from "@/pages/orion-onboarding";
+import OrionRegistry from "@/pages/orion-registry";
+import OrionQuality from "@/pages/orion-quality";
+import OrionEDA from "@/pages/orion-eda";
+import OrionFeatures from "@/pages/orion-features";
+import OrionExperiments from "@/pages/orion-experiments";
+import OrionValidation from "@/pages/orion-validation";
+import OrionDeployment from "@/pages/orion-deployment";
+import OrionMonitoring from "@/pages/orion-monitoring";
+import OrionRecommendations from "@/pages/orion-recommendations";
+import OrionOutcomes from "@/pages/orion-outcomes";
+import OrionGovernance from "@/pages/orion-governance";
 
 function Router() {
   return (
@@ -28,21 +36,26 @@ function Router() {
       <Route path="/retention/:tab?" component={RetentionCenter} />
       <Route path="/business-impact/:tab?" component={BusinessImpact} />
       <Route path="/strategy/:tab?" component={StrategyInsights} />
-      <Route path="/ml/upload" component={MLUpload} />
-      <Route path="/ml/quality" component={MLQuality} />
-      <Route path="/ml/eda" component={MLEDA} />
-      <Route path="/ml/features" component={MLFeatures} />
-      <Route path="/ml/modelling" component={MLModelling} />
-      <Route path="/ml/ops" component={MLOps} />
+      <Route path="/orion/portfolio" component={OrionPortfolio} />
+      <Route path="/orion/pipeline" component={OrionPipeline} />
+      <Route path="/orion/onboarding" component={OrionOnboarding} />
+      <Route path="/orion/registry" component={OrionRegistry} />
+      <Route path="/orion/quality" component={OrionQuality} />
+      <Route path="/orion/eda" component={OrionEDA} />
+      <Route path="/orion/features" component={OrionFeatures} />
+      <Route path="/orion/experiments" component={OrionExperiments} />
+      <Route path="/orion/validation" component={OrionValidation} />
+      <Route path="/orion/deployment" component={OrionDeployment} />
+      <Route path="/orion/monitoring" component={OrionMonitoring} />
+      <Route path="/orion/recommendations" component={OrionRecommendations} />
+      <Route path="/orion/outcomes" component={OrionOutcomes} />
+      <Route path="/orion/governance" component={OrionGovernance} />
       <Route component={NotFound} />
     </Switch>
   );
 }
 
-const sidebarStyle = {
-  "--sidebar-width": "17rem",
-  "--sidebar-width-icon": "3rem",
-};
+const sidebarStyle = { "--sidebar-width": "17rem", "--sidebar-width-icon": "3rem" };
 
 function App() {
   return (

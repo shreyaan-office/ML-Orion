@@ -5,6 +5,12 @@ import { seedDatabase } from "./seed";
 import multer from "multer";
 import Papa from "papaparse";
 import * as ss from "simple-statistics";
+import {
+  modelPortfolioData, useCasePipelineData, dataOnboardingStatus,
+  dataAssetsRegistry, dataQualityData, edaData, featureStudioData,
+  experimentLabData, validationData, deploymentData, monitoringData,
+  recommendationOpsData, outcomesData, governanceData
+} from "./orion-mock";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -560,6 +566,7 @@ export async function registerRoutes(
     }
   });
 
+  registerOrionRoutes(app);
   return httpServer;
 }
 
@@ -713,4 +720,22 @@ function getHyperparameters(algorithm: string) {
     case "SVM": return { C: 1.0, kernel: "rbf", gamma: "scale" };
     default: return {};
   }
+}
+
+// ─── ML Orion API Routes ───────────────────────────────────────────────────
+export function registerOrionRoutes(app: Express) {
+  app.get("/api/orion/portfolio", (_req, res) => res.json(modelPortfolioData));
+  app.get("/api/orion/pipeline", (_req, res) => res.json(useCasePipelineData));
+  app.get("/api/orion/onboarding", (_req, res) => res.json(dataOnboardingStatus));
+  app.get("/api/orion/registry", (_req, res) => res.json(dataAssetsRegistry));
+  app.get("/api/orion/quality", (_req, res) => res.json(dataQualityData));
+  app.get("/api/orion/eda", (_req, res) => res.json(edaData));
+  app.get("/api/orion/features", (_req, res) => res.json(featureStudioData));
+  app.get("/api/orion/experiments", (_req, res) => res.json(experimentLabData));
+  app.get("/api/orion/validation", (_req, res) => res.json(validationData));
+  app.get("/api/orion/deployment", (_req, res) => res.json(deploymentData));
+  app.get("/api/orion/monitoring", (_req, res) => res.json(monitoringData));
+  app.get("/api/orion/recommendations", (_req, res) => res.json(recommendationOpsData));
+  app.get("/api/orion/outcomes", (_req, res) => res.json(outcomesData));
+  app.get("/api/orion/governance", (_req, res) => res.json(governanceData));
 }

@@ -3,7 +3,10 @@ import {
   LayoutDashboard, TrendingDown, Brain, Target, Upload, ClipboardCheck,
   BarChart3, GitBranch, Cpu, Rocket, ChevronDown, Activity, Search,
   AlertTriangle, Shield, Users, Zap, DollarSign, PieChart, ArrowRightLeft,
-  Globe, Wifi, LineChart, Layers, Eye, Crosshair, BriefcaseBusiness
+  Globe, Wifi, LineChart, Layers, Eye, Crosshair, BriefcaseBusiness,
+  Database, FlaskConical, PackageCheck, MonitorDot, Bot, AreaChart,
+  ScrollText, Workflow, FolderOpen, Microscope, HardDrive, CheckCircle2,
+  Server, TrendingUp, Gavel
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -46,13 +49,21 @@ const strategyItems = [
   { title: "Migration Intelligence", url: "/strategy/migration", icon: ArrowRightLeft },
 ];
 
-const mlItems = [
-  { title: "Data Upload", url: "/ml/upload", icon: Upload },
-  { title: "Data Quality", url: "/ml/quality", icon: ClipboardCheck },
-  { title: "Exploratory Analysis", url: "/ml/eda", icon: BarChart3 },
-  { title: "Feature Selection", url: "/ml/features", icon: GitBranch },
-  { title: "Modelling", url: "/ml/modelling", icon: Cpu },
-  { title: "ML/AI Ops", url: "/ml/ops", icon: Rocket },
+const orionItems = [
+  { title: "Model Portfolio", url: "/orion/portfolio", icon: BriefcaseBusiness },
+  { title: "Use Case Pipeline", url: "/orion/pipeline", icon: Workflow },
+  { title: "Data Onboarding", url: "/orion/onboarding", icon: Upload },
+  { title: "Data Assets Registry", url: "/orion/registry", icon: FolderOpen },
+  { title: "Data Readiness & Quality", url: "/orion/quality", icon: ClipboardCheck },
+  { title: "Exploratory Analysis", url: "/orion/eda", icon: BarChart3 },
+  { title: "Feature Studio", url: "/orion/features", icon: GitBranch },
+  { title: "Experiment Lab", url: "/orion/experiments", icon: FlaskConical },
+  { title: "Model Validation", url: "/orion/validation", icon: CheckCircle2 },
+  { title: "Deployment Center", url: "/orion/deployment", icon: Rocket },
+  { title: "Monitoring & Drift", url: "/orion/monitoring", icon: MonitorDot },
+  { title: "Recommendation Engine", url: "/orion/recommendations", icon: Bot },
+  { title: "Outcome Measurement", url: "/orion/outcomes", icon: TrendingUp },
+  { title: "Governance & Audit", url: "/orion/governance", icon: Gavel },
 ];
 
 interface NavItem {
@@ -61,19 +72,10 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-function NavGroup({
-  label,
-  items,
-  location,
-  defaultOpen = true,
-}: {
-  label: string;
-  items: NavItem[];
-  location: string;
-  defaultOpen?: boolean;
+function NavGroup({ label, items, location, defaultOpen = true }: {
+  label: string; items: NavItem[]; location: string; defaultOpen?: boolean;
 }) {
   const isActive = items.some((item) => location === item.url || location.startsWith(item.url + "/"));
-
   return (
     <Collapsible defaultOpen={defaultOpen || isActive}>
       <SidebarGroup>
@@ -86,11 +88,8 @@ function NavGroup({
             <SidebarMenu>
               {items.map((item) => (
                 <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    asChild
-                    data-active={location === item.url}
-                    data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}
-                  >
+                  <SidebarMenuButton asChild data-active={location === item.url}
+                    data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}>
                     <Link href={item.url}>
                       <item.icon className="w-4 h-4" />
                       <span>{item.title}</span>
@@ -127,47 +126,39 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  data-active={location === "/"}
-                  data-testid="nav-command-center"
-                >
-                  <Link href="/">
-                    <LayoutDashboard className="w-4 h-4" />
-                    <span>Command Center</span>
-                  </Link>
+                <SidebarMenuButton asChild data-active={location === "/"} data-testid="nav-command-center">
+                  <Link href="/"><LayoutDashboard className="w-4 h-4" /><span>Command Center</span></Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <NavGroup label="Churn Diagnostics" items={churnDiagnosticsItems} location={location} />
-        <NavGroup label="Customer Risk Intelligence" items={riskIntelligenceItems} location={location} />
-        <NavGroup label="Retention Action Center" items={retentionItems} location={location} />
-        <NavGroup label="Business Impact" items={businessImpactItems} location={location} />
-        <NavGroup label="Strategy Insights" items={strategyItems} location={location} />
+        <NavGroup label="Churn Diagnostics" items={churnDiagnosticsItems} location={location} defaultOpen={false} />
+        <NavGroup label="Customer Risk Intelligence" items={riskIntelligenceItems} location={location} defaultOpen={false} />
+        <NavGroup label="Retention Action Center" items={retentionItems} location={location} defaultOpen={false} />
+        <NavGroup label="Business Impact" items={businessImpactItems} location={location} defaultOpen={false} />
+        <NavGroup label="Strategy Insights" items={strategyItems} location={location} defaultOpen={false} />
 
-        <Collapsible defaultOpen={location.startsWith("/ml/")}>
+        <Collapsible defaultOpen={location.startsWith("/orion/")}>
           <SidebarGroup>
             <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
-              <SidebarGroupLabel className="flex-1 text-left">ML Orion</SidebarGroupLabel>
+              <SidebarGroupLabel className="flex-1 text-left">
+                <span>ML Orion</span>
+              </SidebarGroupLabel>
               <ChevronDown className="w-3 h-3 text-muted-foreground mr-2" />
             </CollapsibleTrigger>
             <CollapsibleContent>
               <SidebarGroupContent>
                 <SidebarMenu>
-                  {mlItems.map((item, idx) => (
+                  {orionItems.map((item, idx) => (
                     <SidebarMenuItem key={item.title}>
-                      <SidebarMenuButton
-                        asChild
-                        data-active={location === item.url}
-                        data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}
-                      >
+                      <SidebarMenuButton asChild data-active={location === item.url}
+                        data-testid={`nav-orion-${item.title.toLowerCase().replace(/[\s&]+/g, '-')}`}>
                         <Link href={item.url}>
                           <item.icon className="w-4 h-4" />
                           <span>{item.title}</span>
-                          <Badge variant="outline" className="ml-auto text-[10px] px-1.5">{idx + 1}</Badge>
+                          <span className="ml-auto text-[9px] text-muted-foreground font-mono">{String(idx + 1).padStart(2, '0')}</span>
                         </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -180,7 +171,7 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarFooter className="p-3">
         <div className="text-[10px] text-muted-foreground text-center">
-          Copper Churn Intelligence v1.0
+          Copper Churn Intelligence v2.0
         </div>
       </SidebarFooter>
     </Sidebar>

@@ -19,13 +19,26 @@ A decision intelligence platform for a US internet service provider focusing on 
 5. **Business Impact** `/business-impact/:tab` — Revenue Protection, ROI Analysis, Migration Economics
 6. **Strategy Insights** `/strategy/:tab` — Competitive Landscape, Network Health Impact, Migration Intelligence
 
-### ML Workflow Pipeline (unchanged)
-1. **Data Upload** `/ml/upload` — CSV upload with drag-and-drop
-2. **Data Quality** `/ml/quality` — Automated quality assessment
-3. **EDA** `/ml/eda` — Correlations, distributions, insights
-4. **Feature Selection** `/ml/features` — Feature importance ranking
-5. **Modelling** `/ml/modelling` — Multi-algorithm training
-6. **ML/AI Ops** `/ml/ops` — Model deployment and monitoring
+### ML Orion — Decision Model Factory (14 sections, /orion/*)
+1. **Model Portfolio** `/orion/portfolio` — Full model inventory with health scores, drift alerts, filters
+2. **Use Case Pipeline** `/orion/pipeline` — Kanban-style use case tracker with stage progression
+3. **Data Onboarding** `/orion/onboarding` — 3 modes: File Upload (drag-drop), Database Import, Live Connection
+4. **Data Assets Registry** `/orion/registry` — Dataset catalog + feature catalog with drift/IV metrics
+5. **Data Readiness & Quality** `/orion/quality` — Quality checks (missingness, freshness, leakage, balance)
+6. **Exploratory Analysis** `/orion/eda` — Churn by tenure/MRC/region/bundle + correlation analysis
+7. **Feature Studio** `/orion/features` — Feature selection, importance ranking, feature builder
+8. **Experiment Lab** `/orion/experiments` — Multi-run comparison, ROC curve, decile lift, SHAP
+9. **Model Validation** `/orion/validation` — Champion vs challenger, segment tests, checklist, fairness
+10. **Deployment Center** `/orion/deployment` — Batch/real-time/event deployments, thresholds, output mapping
+11. **Monitoring & Drift** `/orion/monitoring` — Health timeline, PSI/KS drift alerts, performance decay
+12. **Recommendation Engine** `/orion/recommendations` — Engine ops, action distribution, acceptance timeline
+13. **Outcome Measurement** `/orion/outcomes` — Post-deployment accuracy, save funnel, revenue impact
+14. **Governance & Audit** `/orion/governance` — Audit log, approvals workflow, policy registry
+
+#### ML Orion Data
+- Mock data in `server/orion-mock.ts` — synthetic data for all 14 sections
+- API routes at `/api/orion/*` registered via `registerOrionRoutes()` in `server/routes.ts`
+- Shared layout component: `client/src/components/orion-layout.tsx` — OrionLayout, KpiCard, StatusBadge
 
 ## API Endpoints
 
