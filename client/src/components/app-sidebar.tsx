@@ -151,7 +151,7 @@ export function AppSidebar() {
         <Collapsible defaultOpen={location.startsWith("/ml/")}>
           <SidebarGroup>
             <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
-              <SidebarGroupLabel className="flex-1 text-left">ML Workflow</SidebarGroupLabel>
+              <SidebarGroupLabel className="flex-1 text-left">ML Orion</SidebarGroupLabel>
               <ChevronDown className="w-3 h-3 text-muted-foreground mr-2" />
             </CollapsibleTrigger>
             <CollapsibleContent>
