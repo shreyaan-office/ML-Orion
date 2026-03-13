@@ -49,6 +49,7 @@ export default function OrionDataPage() {
   const [activeTab, setActiveTab] = useState<"ingest" | "registry" | "eda" | "features">("ingest");
   const [ingestTab, setIngestTab] = useState<"file" | "db" | "live">("file");
   const [edaTab, setEdaTab] = useState<EdaTab>("Overview");
+  const [edaSource, setEdaSource] = useState<"live" | number>("live");
   const [deleteTarget, setDeleteTarget] = useState<Dataset | null>(null);
   const [selectedNumCol, setSelectedNumCol] = useState<string>("tenureMonths");
   const [selectedCatCol, setSelectedCatCol] = useState<string>("region");
@@ -90,6 +91,19 @@ export default function OrionDataPage() {
     },
     onError: (e: any) => toast({ title: "Delete failed", description: e.message, variant: "destructive" }),
   });
+
+  const edaMut = useMutation({
+    mutationFn: (id: number) => apiRequest("POST", `/api/datasets/${id}/eda`, { targetColumn: "is_churned" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/datasets"] });
+      toast({ title: "EDA complete", description: "Analysis has been generated for this dataset." });
+    },
+    onError: (e: any) => toast({ title: "EDA failed", description: e.message, variant: "destructive" }),
+  });
+
+  const selectedDataset = edaSource !== "live" ? datasets.find(d => d.id === edaSource) ?? null : null;
+  const dsEda = selectedDataset ? (selectedDataset as any).edaReport as any : null;
+  const dsQuality = selectedDataset ? (selectedDataset as any).qualityReport as any : null;
 
   function handleFileDrop(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -148,7 +162,7 @@ export default function OrionDataPage() {
                 activeTab === t ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {t === "ingest" ? "Ingest Data" : t === "eda" ? "EDA (Live DB)" : t === "features" ? "Feature Builder" : "Dataset Registry"}
+              {t === "ingest" ? "Ingest Data" : t === "eda" ? "EDA / Analysis" : t === "features" ? "Feature Builder" : "Dataset Registry"}
             </button>
           ))}
         </div>
@@ -352,16 +366,211 @@ export default function OrionDataPage() {
         {/* EDA */}
         {activeTab === "eda" && (
           <div className="space-y-4">
-            <div className="flex gap-1 flex-wrap">
-              {EDA_TABS.map(t => (
-                <button key={t} onClick={() => setEdaTab(t)} data-testid={`tab-eda-${t.toLowerCase().replace(/\s+/g, "-")}`}
-                  className={`px-3 py-1.5 text-[11px] rounded font-medium transition-colors ${edaTab === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}>
-                  {t}
+
+            {/* DATA SOURCE SELECTOR */}
+            <div className="flex items-center gap-3 bg-muted/40 border rounded-lg px-4 py-3">
+              <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">Data Source:</span>
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  onClick={() => setEdaSource("live")}
+                  data-testid="eda-source-live"
+                  className={`flex items-center gap-1.5 px-3 py-1 text-xs rounded-full border transition-colors ${edaSource === "live" ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border text-muted-foreground hover:border-primary/50"}`}
+                >
+                  <Activity className="w-3 h-3" /> Live Customer DB
                 </button>
-              ))}
+                {datasets.map(ds => (
+                  <button
+                    key={ds.id}
+                    onClick={() => setEdaSource(ds.id)}
+                    data-testid={`eda-source-dataset-${ds.id}`}
+                    className={`flex items-center gap-1.5 px-3 py-1 text-xs rounded-full border transition-colors ${edaSource === ds.id ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border text-muted-foreground hover:border-primary/50"}`}
+                  >
+                    <Database className="w-3 h-3" /> {ds.name}
+                    <span className="opacity-60">({ds.rowCount.toLocaleString()} rows)</span>
+                  </button>
+                ))}
+                {datasets.length === 0 && (
+                  <span className="text-xs text-muted-foreground italic">Upload a dataset in Ingest Data to analyse it here</span>
+                )}
+              </div>
             </div>
-            {edaLoading && <div className="text-center py-12 text-muted-foreground text-sm">Analyzing live customer database…</div>}
-            {!edaLoading && eda && (
+
+            {/* DATASET EDA VIEW */}
+            {edaSource !== "live" && selectedDataset && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold">{selectedDataset.name}</h3>
+                    <p className="text-xs text-muted-foreground">{selectedDataset.rowCount.toLocaleString()} rows · {selectedDataset.columnCount} columns · Status: <span className="font-medium capitalize">{selectedDataset.status.replace(/_/g, " ")}</span></p>
+                  </div>
+                  {!dsEda && (
+                    <Button size="sm" className="text-xs" onClick={() => edaMut.mutate(selectedDataset.id)} disabled={edaMut.isPending} data-testid="button-run-eda">
+                      {edaMut.isPending ? "Running…" : "Run EDA Analysis"}
+                    </Button>
+                  )}
+                </div>
+
+                {!dsEda && !edaMut.isPending && (
+                  <div className="border border-dashed rounded-lg p-10 text-center text-muted-foreground text-sm space-y-2">
+                    <AlertTriangle className="w-8 h-8 mx-auto opacity-40" />
+                    <p>No EDA report yet for this dataset.</p>
+                    <p className="text-xs">Click <strong>Run EDA Analysis</strong> above to generate feature correlations, distributions, and category breakdowns.</p>
+                  </div>
+                )}
+                {edaMut.isPending && (
+                  <div className="text-center py-12 text-muted-foreground text-sm animate-pulse">Computing EDA for {selectedDataset.name}…</div>
+                )}
+
+                {dsEda && (
+                  <div className="space-y-4">
+                    {/* Summary KPIs */}
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <KpiCard label="Total Rows" value={dsEda.rowCount?.toLocaleString() ?? selectedDataset.rowCount.toLocaleString()} color="blue" />
+                      <KpiCard label="Numeric Features" value={dsEda.numericFeatures ?? 0} />
+                      <KpiCard label="Categorical Features" value={dsEda.categoricalFeatures ?? 0} />
+                      <KpiCard label="Top Correlations" value={dsEda.correlations?.length ?? 0} color="green" />
+                    </div>
+
+                    {/* Quality summary if available */}
+                    {dsQuality && (
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 uppercase tracking-wider text-muted-foreground">Quality Report</h4>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                          {[
+                            { label: "Completeness", value: `${dsQuality.completeness ?? 100}%` },
+                            { label: "Duplicates", value: dsQuality.duplicates ?? 0 },
+                            { label: "Missing Values", value: dsQuality.missingValues ?? 0 },
+                            { label: "Outliers", value: dsQuality.outliers ?? 0 },
+                          ].map(({ label, value }) => (
+                            <div key={label} className="bg-muted/40 rounded p-2 text-center">
+                              <div className="font-mono font-bold text-sm">{value}</div>
+                              <div className="text-muted-foreground mt-0.5">{label}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Feature Correlations */}
+                    {dsEda.correlations && dsEda.correlations.length > 0 && (
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 uppercase tracking-wider text-muted-foreground">Feature Correlations with Target ({dsEda.targetColumn})</h4>
+                        <div className="space-y-2">
+                          {dsEda.correlations.map((c: any) => {
+                            const pct = Math.abs(c.corr ?? c.correlation ?? 0) * 100;
+                            const positive = (c.corr ?? c.correlation ?? 0) >= 0;
+                            return (
+                              <div key={c.feature} className="flex items-center gap-2 text-xs">
+                                <span className="w-36 text-muted-foreground truncate">{c.feature}</span>
+                                <div className="flex-1 h-3 bg-muted rounded overflow-hidden relative">
+                                  <div
+                                    className={`h-full rounded ${positive ? "bg-red-500/70" : "bg-blue-500/70"}`}
+                                    style={{ width: `${Math.max(pct, 1)}%` }}
+                                  />
+                                </div>
+                                <span className={`w-14 font-mono text-right ${positive ? "text-red-400" : "text-blue-400"}`}>
+                                  {positive ? "+" : ""}{(c.corr ?? c.correlation ?? 0).toFixed(3)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10px] text-muted-foreground mt-2">Red = positive correlation with churn · Blue = negative (protective)</p>
+                      </div>
+                    )}
+
+                    {/* Distributions */}
+                    {dsEda.distributions && dsEda.distributions.length > 0 && (
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 uppercase tracking-wider text-muted-foreground">Numeric Feature Distributions</h4>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className="border-b">
+                                {["Feature", "Mean", "Median", "Std Dev", "Min", "Max", "Skewness"].map(h => (
+                                  <th key={h} className="text-left px-2 py-1 text-muted-foreground font-medium">{h}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {dsEda.distributions.map((d: any) => (
+                                <tr key={d.feature} className="border-b border-border/30 hover:bg-muted/20">
+                                  <td className="px-2 py-1 font-medium">{d.feature}</td>
+                                  <td className="px-2 py-1 font-mono">{Number(d.mean).toFixed(2)}</td>
+                                  <td className="px-2 py-1 font-mono">{Number(d.median).toFixed(2)}</td>
+                                  <td className="px-2 py-1 font-mono">{Number(d.stdDev).toFixed(2)}</td>
+                                  <td className="px-2 py-1 font-mono">{Number(d.min).toFixed(1)}</td>
+                                  <td className="px-2 py-1 font-mono">{Number(d.max).toFixed(1)}</td>
+                                  <td className="px-2 py-1 font-mono">{Number(d.skewness).toFixed(3)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Category Breakdowns */}
+                    {dsEda.categoryBreakdowns && dsEda.categoryBreakdowns.length > 0 && (
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 uppercase tracking-wider text-muted-foreground">Categorical Feature Breakdowns</h4>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {dsEda.categoryBreakdowns.map((cb: any) => {
+                            const maxCount = Math.max(...(cb.categories || []).map((c: any) => c.count), 1);
+                            return (
+                              <div key={cb.feature}>
+                                <p className="text-[10px] font-semibold text-muted-foreground uppercase mb-1">{cb.feature}</p>
+                                <div className="space-y-1">
+                                  {(cb.categories || []).slice(0, 6).map((cat: any) => (
+                                    <div key={cat.category} className="flex items-center gap-2 text-[10px]">
+                                      <span className="w-24 text-muted-foreground truncate">{cat.category}</span>
+                                      <div className="flex-1 h-3 bg-muted rounded overflow-hidden">
+                                        <div className="h-full bg-primary/50 rounded" style={{ width: `${(cat.count / maxCount) * 100}%` }} />
+                                      </div>
+                                      <span className="w-8 text-right text-muted-foreground">{cat.count}</span>
+                                      <span className="w-10 text-right font-mono">{cat.percent}%</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* EDA Insights */}
+                    {dsEda.insights && dsEda.insights.length > 0 && (
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 uppercase tracking-wider text-muted-foreground">Key Insights</h4>
+                        <ul className="space-y-2">
+                          {dsEda.insights.map((ins: string, i: number) => (
+                            <li key={i} className="flex gap-2 text-xs">
+                              <Zap className="w-3.5 h-3.5 text-amber-400 mt-0.5 shrink-0" />
+                              <span>{ins}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* LIVE DB EDA */}
+            {edaSource === "live" && (
+              <div className="flex gap-1 flex-wrap">
+                {EDA_TABS.map(t => (
+                  <button key={t} onClick={() => setEdaTab(t)} data-testid={`tab-eda-${t.toLowerCase().replace(/\s+/g, "-")}`}
+                    className={`px-3 py-1.5 text-[11px] rounded font-medium transition-colors ${edaTab === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+            {edaSource === "live" && edaLoading && <div className="text-center py-12 text-muted-foreground text-sm">Analyzing live customer database…</div>}
+            {edaSource === "live" && !edaLoading && eda && (
               <>
                 {edaTab === "Overview" && (
                   <div className="space-y-4">
