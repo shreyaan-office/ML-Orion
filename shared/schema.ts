@@ -78,6 +78,7 @@ export const mlModels = pgTable("ml_models", {
   hyperparameters: jsonb("hyperparameters"),
   featureImportance: jsonb("feature_importance"),
   confusionMatrix: jsonb("confusion_matrix"),
+  modelWeights: jsonb("model_weights"),
   trainedAt: timestamp("trained_at").defaultNow(),
   isDeployed: boolean("is_deployed").default(false),
   deployedAt: timestamp("deployed_at"),

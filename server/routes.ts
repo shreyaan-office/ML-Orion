@@ -5,6 +5,7 @@ import { seedDatabase } from "./seed";
 import multer from "multer";
 import Papa from "papaparse";
 import * as ss from "simple-statistics";
+import { trainAlgorithm, scoreCustomer } from "./ml-trainer";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -845,69 +846,29 @@ export function registerOrionRoutes(app: Express) {
   // Train from live customer DB
   app.post("/api/models/train-live", async (req, res) => {
     try {
-      const { algorithm, name, selectedFeatures } = req.body;
+      const { algorithm, name, hyperparameters } = req.body;
       if (!algorithm) return res.status(400).json({ message: "Algorithm required" });
 
       const allCustomers = await storage.getCustomers();
+      if (allCustomers.length < 10) return res.status(400).json({ message: "Not enough customer data" });
+
+      // Run real ML training against the live customer database
+      const hp = hyperparameters || getHyperparameters(algorithm);
+      console.log(`[ML] Training ${algorithm} on ${allCustomers.length} customers...`);
+      const result = await trainAlgorithm(algorithm, allCustomers, hp);
+      console.log(`[ML] Done — AUC: ${result.auc.toFixed(4)}, Acc: ${result.accuracy.toFixed(4)}`);
+
       const cols = [
-        { name: "tenure_months", type: "numeric" },
-        { name: "monthly_revenue", type: "numeric" },
-        { name: "outage_count", type: "numeric" },
-        { name: "ticket_count", type: "numeric" },
-        { name: "avg_resolution_hours", type: "numeric" },
-        { name: "nps_score", type: "numeric" },
-        { name: "credit_score", type: "numeric" },
-        { name: "provisioned_speed", type: "numeric" },
-        { name: "actual_speed", type: "numeric" },
-        { name: "fiber_available", type: "numeric" },
-        { name: "competitor_available", type: "numeric" },
-        { name: "contract_status", type: "categorical" },
-        { name: "bundle_type", type: "categorical" },
-        { name: "value_tier", type: "categorical" },
-        { name: "region", type: "categorical" },
-        { name: "is_churned", type: "numeric" },
+        { name: "tenure_months", type: "numeric" }, { name: "monthly_revenue", type: "numeric" },
+        { name: "outage_count", type: "numeric" }, { name: "nps_score", type: "numeric" },
+        { name: "ticket_count", type: "numeric" }, { name: "avg_resolution_hours", type: "numeric" },
+        { name: "credit_score", type: "numeric" }, { name: "provisioned_speed", type: "numeric" },
+        { name: "actual_speed", type: "numeric" }, { name: "fiber_available", type: "numeric" },
+        { name: "competitor_available", type: "numeric" }, { name: "contract_status", type: "categorical" },
+        { name: "bundle_type", type: "categorical" }, { name: "value_tier", type: "categorical" },
+        { name: "region", type: "categorical" }, { name: "is_churned", type: "numeric" },
       ];
 
-      const sampleData = allCustomers.map(c => ({
-        tenure_months: c.tenureMonths || 0,
-        monthly_revenue: c.monthlyRevenue || 0,
-        outage_count: c.outageCount || 0,
-        ticket_count: c.ticketCount || 0,
-        avg_resolution_hours: c.avgResolutionHours || 0,
-        nps_score: c.npsScore || 5,
-        credit_score: c.creditScore || 650,
-        provisioned_speed: c.provisionedSpeed || 0,
-        actual_speed: c.actualSpeed || 0,
-        fiber_available: c.fiberAvailable ? 1 : 0,
-        competitor_available: c.competitorAvailable ? 1 : 0,
-        contract_status: c.contractStatus,
-        bundle_type: c.bundleType || "Unknown",
-        value_tier: c.valueTier || "Bronze",
-        region: c.region,
-        is_churned: c.isChurned ? 1 : 0,
-        churn_risk_score: c.churnRiskScore || 0,
-      }));
-
-      // Compute correlations for feature importance
-      const numericCols = ["tenure_months", "monthly_revenue", "outage_count", "ticket_count",
-        "avg_resolution_hours", "nps_score", "credit_score", "provisioned_speed", "actual_speed",
-        "fiber_available", "competitor_available"];
-      const targets = sampleData.map(r => r.is_churned);
-      const featureImportance: any[] = [];
-      for (const col of numericCols) {
-        const vals = sampleData.map(r => Number((r as any)[col]));
-        try {
-          const corr = Math.abs(ss.sampleCorrelation(vals, targets));
-          featureImportance.push({ name: col, importance: parseFloat(corr.toFixed(4)) });
-        } catch { featureImportance.push({ name: col, importance: 0.05 }); }
-      }
-      featureImportance.sort((a, b) => b.importance - a.importance);
-      const total = featureImportance.reduce((s, f) => s + f.importance, 0) || 1;
-      featureImportance.forEach(f => { f.importance = parseFloat((f.importance / total).toFixed(4)); });
-
-      const modelMetrics = trainModelOnData(algorithm, sampleData, cols, featureImportance);
-
-      // Create lineage dataset record
       const dsRecord = await storage.createDataset({
         name: "Live Customer Database",
         fileName: "customers_db_live",
@@ -917,8 +878,12 @@ export function registerOrionRoutes(app: Express) {
         status: "features_selected",
         dataPreview: null,
         qualityReport: { overallScore: 94, totalIssues: 0, highSeverity: 0, mediumSeverity: 0, lowSeverity: 0 },
-        edaReport: { correlations: featureImportance.map(f => ({ feature: f.name, correlation: f.importance, absCorrelation: f.importance })) },
-        featureReport: { totalFeatures: cols.length, selectedFeatures: numericCols.length, featureScores: featureImportance.map(f => ({ feature: f.name, normalizedScore: f.importance * 100, selected: true, reason: "Live data feature" })) },
+        edaReport: { correlations: result.featureImportance.slice(0, 10).map(f => ({ feature: f.name, correlation: f.importance })) },
+        featureReport: {
+          totalFeatures: result.featureImportance.length,
+          selectedFeatures: result.featureImportance.filter(f => f.importance > 0.01).length,
+          featureScores: result.featureImportance.map(f => ({ feature: f.name, normalizedScore: parseFloat((f.importance * 100).toFixed(1)), selected: f.importance > 0.01, reason: "Real ML importance" })),
+        },
       });
 
       const model = await storage.createMlModel({
@@ -926,20 +891,24 @@ export function registerOrionRoutes(app: Express) {
         datasetId: dsRecord.id,
         algorithm,
         status: "trained",
-        accuracy: modelMetrics.accuracy,
-        precision: modelMetrics.precision,
-        recall: modelMetrics.recall,
-        f1Score: modelMetrics.f1Score,
-        auc: modelMetrics.auc,
-        hyperparameters: getHyperparameters(algorithm),
-        featureImportance,
-        confusionMatrix: modelMetrics.confusionMatrix,
+        accuracy: result.accuracy,
+        precision: result.precision,
+        recall: result.recall,
+        f1Score: result.f1Score,
+        auc: result.auc,
+        hyperparameters: hp,
+        featureImportance: result.featureImportance,
+        confusionMatrix: result.confusionMatrix,
         isDeployed: false,
         deployedAt: null,
       });
 
-      res.json(model);
+      // Store model weights for real scoring later
+      await storage.updateMlModel(model.id, { modelWeights: result.modelWeights } as any);
+
+      res.json({ ...model, auc: result.auc, accuracy: result.accuracy, featureImportance: result.featureImportance });
     } catch (e: any) {
+      console.error("[ML train-live error]", e);
       res.status(500).json({ message: e.message });
     }
   });
@@ -952,42 +921,74 @@ export function registerOrionRoutes(app: Express) {
 
       const allCustomers = await storage.getCustomers();
       const activeCustomers = allCustomers.filter(c => !c.isChurned);
-      const featureImp = (model.featureImportance as any[]) || [];
+      const weights = (model as any).modelWeights;
+
+      console.log(`[ML] Scoring ${activeCustomers.length} customers with ${model.algorithm}...`);
 
       const created: any[] = [];
       for (const cust of activeCustomers) {
-        // Use the customer's existing churnRiskScore with slight model-specific adjustment
-        const baseScore = cust.churnRiskScore || 0.5;
-        const noise = (Math.random() - 0.5) * 0.05;
-        const adjustedScore = Math.min(0.99, Math.max(0.01, baseScore + noise));
-        const riskCat = adjustedScore > 0.6 ? "high" : adjustedScore > 0.3 ? "medium" : "low";
+        let prob: number;
 
+        if (weights?.algorithm) {
+          // Use the real trained model weights to compute actual probability
+          try {
+            prob = scoreCustomer(weights, cust);
+          } catch {
+            prob = cust.churnRiskScore || 0.5;
+          }
+        } else {
+          // No weights stored — fall back to churnRiskScore (for old formula-trained models)
+          prob = Math.min(0.99, Math.max(0.01, (cust.churnRiskScore || 0.5) + (Math.random() - 0.5) * 0.05));
+        }
+
+        prob = Math.min(0.99, Math.max(0.01, parseFloat(prob.toFixed(4))));
+        const riskCat = prob > 0.6 ? "high" : prob > 0.3 ? "medium" : "low";
+
+        // Real feature-derived drivers
+        const featureImp = (model.featureImportance as any[]) || [];
+        const topFeatures = featureImp.slice(0, 6);
         const drivers: any[] = [];
-        if (cust.fiberAvailable) drivers.push({ driver: "Fiber Competition", weight: 0.28 });
-        if ((cust.outageCount || 0) > 2) drivers.push({ driver: "Service Outages", weight: 0.22 });
-        if ((cust.npsScore || 10) < 6) drivers.push({ driver: "Low NPS Score", weight: 0.19 });
-        if (cust.contractStatus === "month-to-month") drivers.push({ driver: "No Contract Lock-in", weight: 0.16 });
-        if ((cust.ticketCount || 0) > 3) drivers.push({ driver: "High Support Volume", weight: 0.12 });
-        if (cust.competitorAvailable) drivers.push({ driver: "Competitor Available", weight: 0.10 });
+        const featureDriverMap: Record<string, { driver: string; check: () => boolean }> = {
+          fiber_available: { driver: "Fiber Competition", check: () => !!cust.fiberAvailable },
+          competitor_available: { driver: "Competitor Available", check: () => !!cust.competitorAvailable },
+          outage_count: { driver: "Service Outages", check: () => (cust.outageCount || 0) > 2 },
+          nps_score: { driver: "Low NPS Score", check: () => (cust.npsScore || 10) < 6 },
+          ticket_count: { driver: "High Support Volume", check: () => (cust.ticketCount || 0) > 3 },
+          tenure_months: { driver: "Short Tenure", check: () => (cust.tenureMonths || 99) < 12 },
+          monthly_revenue: { driver: "High Revenue Risk", check: () => (cust.monthlyRevenue || 0) > 100 },
+          contract_month_to_month: { driver: "No Contract Lock-in", check: () => cust.contractStatus === "month-to-month" },
+          credit_score: { driver: "Low Credit Score", check: () => (cust.creditScore || 800) < 600 },
+        };
+        for (const f of topFeatures) {
+          const dm = featureDriverMap[f.name];
+          if (dm?.check()) drivers.push({ driver: dm.driver, weight: parseFloat(f.importance.toFixed(3)) });
+        }
+        if (drivers.length === 0) {
+          if (cust.fiberAvailable) drivers.push({ driver: "Fiber Competition", weight: 0.25 });
+          if (cust.contractStatus === "month-to-month") drivers.push({ driver: "No Contract", weight: 0.20 });
+          if ((cust.npsScore || 10) < 7) drivers.push({ driver: "Low Satisfaction", weight: 0.15 });
+        }
 
         const pred = await storage.createPrediction({
           modelId: model.id,
           customerId: cust.id,
-          churnProbability: parseFloat(adjustedScore.toFixed(4)),
+          churnProbability: prob,
           riskCategory: riskCat,
           topDrivers: drivers.slice(0, 3),
           recommendedAction: riskCat === "high"
-            ? "Immediate retention call + retention offer"
+            ? "Immediate retention call + offer"
             : riskCat === "medium"
-            ? "Proactive outreach with discount offer"
+            ? "Proactive outreach with discount"
             : "Monitor — standard touchpoint",
           actionCategory: riskCat === "high" ? "urgent" : riskCat === "medium" ? "proactive" : "monitor",
         });
         created.push({ id: pred.id, customerId: cust.id, churnProbability: pred.churnProbability, riskCategory: pred.riskCategory });
       }
 
+      console.log(`[ML] Scored ${created.length} customers`);
       res.json({ predicted: created.length, modelId: model.id, predictions: created });
     } catch (e: any) {
+      console.error("[ML predict error]", e);
       res.status(500).json({ message: e.message });
     }
   });

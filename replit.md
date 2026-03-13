@@ -19,26 +19,28 @@ A decision intelligence platform for a US internet service provider focusing on 
 5. **Business Impact** `/business-impact/:tab` — Revenue Protection, ROI Analysis, Migration Economics
 6. **Strategy Insights** `/strategy/:tab` — Competitive Landscape, Network Health Impact, Migration Intelligence
 
-### ML Orion — Decision Model Factory (14 sections, /orion/*)
-1. **Model Portfolio** `/orion/portfolio` — Full model inventory with health scores, drift alerts, filters
-2. **Use Case Pipeline** `/orion/pipeline` — Kanban-style use case tracker with stage progression
-3. **Data Onboarding** `/orion/onboarding` — 3 modes: File Upload (drag-drop), Database Import, Live Connection
-4. **Data Assets Registry** `/orion/registry` — Dataset catalog + feature catalog with drift/IV metrics
-5. **Data Readiness & Quality** `/orion/quality` — Quality checks (missingness, freshness, leakage, balance)
-6. **Exploratory Analysis** `/orion/eda` — Churn by tenure/MRC/region/bundle + correlation analysis
-7. **Feature Studio** `/orion/features` — Feature selection, importance ranking, feature builder
-8. **Experiment Lab** `/orion/experiments` — Multi-run comparison, ROC curve, decile lift, SHAP
-9. **Model Validation** `/orion/validation` — Champion vs challenger, segment tests, checklist, fairness
-10. **Deployment Center** `/orion/deployment` — Batch/real-time/event deployments, thresholds, output mapping
-11. **Monitoring & Drift** `/orion/monitoring` — Health timeline, PSI/KS drift alerts, performance decay
-12. **Recommendation Engine** `/orion/recommendations` — Engine ops, action distribution, acceptance timeline
-13. **Outcome Measurement** `/orion/outcomes` — Post-deployment accuracy, save funnel, revenue impact
-14. **Governance & Audit** `/orion/governance` — Audit log, approvals workflow, policy registry
+### ML Orion — Decision Model Factory (6 pages, /orion/*)
+1. **Overview** `/orion/overview` — Model health dashboard, KPIs, drift alerts
+2. **Data** `/orion/data` — Dataset upload, quality checks, EDA, feature selection
+3. **Experiments** `/orion/experiments` — Train models (6 algorithms), live DB training, comparison
+4. **Deploy** `/orion/deploy` — Model management + scoring results (Score All Customers)
+5. **Outcomes** `/orion/outcomes` — Post-deployment accuracy, save funnel, revenue impact
+6. **Governance** `/orion/governance` — Audit log, approvals, policy registry
 
-#### ML Orion Data
-- Mock data in `server/orion-mock.ts` — synthetic data for all 14 sections
+#### ML Orion — Real ML Training
+- **6 real ML algorithms** implemented from scratch in `server/ml-trainer.ts`:
+  - **Logistic Regression** — SGD with L2 regularization, z-score normalization
+  - **SVM** — Pegasos linear SVM (online SGD), normalized features
+  - **Gradient Boosting** — Decision stumps with log-loss gradient, 100 estimators
+  - **XGBoost** — Newton step stumps + L2 leaf regularization, 100 estimators
+  - **Random Forest** — `ml-random-forest` npm package, bagging + feature subsets
+  - **Neural Network** — 2-hidden-layer MLP (28→16→8→1), backpropagation from scratch
+- **Feature matrix**: 28 features (9 numeric + 2 boolean + 3 contract OHE + 4 tier OHE + 10 region OHE)
+- **Model weights stored in DB**: `modelWeights jsonb` column on `ml_models` table
+- **Real scoring**: `scoreCustomer()` uses stored weights to compute actual probabilities for all active customers
+- Mock data for orion-overview/outcomes/governance in `server/orion-mock.ts`
 - API routes at `/api/orion/*` registered via `registerOrionRoutes()` in `server/routes.ts`
-- Shared layout component: `client/src/components/orion-layout.tsx` — OrionLayout, KpiCard, StatusBadge
+- Shared layout component: `client/src/components/orion-layout.tsx`
 
 ## API Endpoints
 
@@ -63,8 +65,10 @@ A decision intelligence platform for a US internet service provider focusing on 
 - `POST /api/datasets/:id/quality-check` — Data quality analysis
 - `POST /api/datasets/:id/eda` — Exploratory data analysis
 - `POST /api/datasets/:id/feature-selection` — Feature scoring
-- `POST /api/models/train` — Data-driven model training
+- `POST /api/models/train` — Dataset-based model training (formula fallback)
+- `POST /api/models/train-live` — **Real ML training** using live customer DB (`trainAlgorithm()` from ml-trainer.ts)
 - `POST /api/models/:id/deploy` — Model deployment
+- `POST /api/models/:id/predict-customers` — **Real scoring** using stored model weights (`scoreCustomer()` from ml-trainer.ts)
 
 ## File Structure
 - `shared/schema.ts` — Database schema (6 tables)
