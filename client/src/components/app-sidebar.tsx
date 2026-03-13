@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLocation, Link } from "wouter";
 import {
   LayoutDashboard, TrendingDown, Brain, Target, Upload, ClipboardCheck,
@@ -97,8 +98,15 @@ function NavGroup({ label, items, location, defaultOpen = true }: {
   );
 }
 
+const businessUrls = [
+  ...churnDiagnosticsItems, ...riskIntelligenceItems, ...retentionItems,
+  ...businessImpactItems, ...strategyItems,
+].map(i => i.url);
+
 export function AppSidebar() {
   const [location] = useLocation();
+  const isBusinessActive = businessUrls.some(u => location === u || location.startsWith(u + "/"));
+  const [businessOpen, setBusinessOpen] = useState(isBusinessActive || location === "/");
 
   return (
     <Sidebar>
@@ -126,11 +134,30 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <NavGroup label="Churn Diagnostics" items={churnDiagnosticsItems} location={location} defaultOpen={false} />
-        <NavGroup label="Customer Risk Intelligence" items={riskIntelligenceItems} location={location} defaultOpen={false} />
-        <NavGroup label="Retention Action Center" items={retentionItems} location={location} defaultOpen={false} />
-        <NavGroup label="Business Impact" items={businessImpactItems} location={location} defaultOpen={false} />
-        <NavGroup label="Strategy Insights" items={strategyItems} location={location} defaultOpen={false} />
+        {/* Business Analytics — collapsible top-level section */}
+        <div className="px-2 pt-1">
+          <button
+            onClick={() => setBusinessOpen(o => !o)}
+            data-testid="toggle-business-section"
+            className="flex items-center justify-between w-full px-2 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
+          >
+            <div className="flex items-center gap-1.5">
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Business Analytics</span>
+            </div>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${businessOpen ? "" : "-rotate-90"}`} />
+          </button>
+        </div>
+
+        {businessOpen && (
+          <>
+            <NavGroup label="Churn Diagnostics" items={churnDiagnosticsItems} location={location} defaultOpen={false} />
+            <NavGroup label="Customer Risk Intelligence" items={riskIntelligenceItems} location={location} defaultOpen={false} />
+            <NavGroup label="Retention Action Center" items={retentionItems} location={location} defaultOpen={false} />
+            <NavGroup label="Business Impact" items={businessImpactItems} location={location} defaultOpen={false} />
+            <NavGroup label="Strategy Insights" items={strategyItems} location={location} defaultOpen={false} />
+          </>
+        )}
 
         <Collapsible defaultOpen={location.startsWith("/orion/")}>
           <SidebarGroup>
