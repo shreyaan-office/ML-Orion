@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Trash2, Database, AlertTriangle, Activity, Zap, Plus, ChevronDown, ChevronRight, Upload, Wifi } from "lucide-react";
+import { Trash2, Database, AlertTriangle, Activity, Zap, Plus, ChevronDown, ChevronRight, Upload, Wifi, ShieldCheck, ShieldAlert, TrendingUp, BarChart2, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
 import type { Dataset } from "@shared/schema";
 
 const EDA_TABS = ["Overview", "Univariate", "Bivariate", "Multivariate", "Time Trends", "Correlation", "Data Risks"] as const;
@@ -46,7 +46,8 @@ export default function OrionDataPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [activeTab, setActiveTab] = useState<"ingest" | "registry" | "eda" | "features">("ingest");
+  const [activeTab, setActiveTab] = useState<"ingest" | "registry" | "eda" | "quality" | "features">("ingest");
+  const [qualitySource, setQualitySource] = useState<"live" | number>("live");
   const [ingestTab, setIngestTab] = useState<"file" | "db" | "live">("file");
   const [edaTab, setEdaTab] = useState<EdaTab>("Overview");
   const [edaSource, setEdaSource] = useState<"live" | number>("live");
@@ -153,7 +154,7 @@ export default function OrionDataPage() {
         <OrionNav current="/orion/data" />
 
         <div className="flex gap-1 border-b">
-          {(["ingest", "registry", "eda", "features"] as const).map(t => (
+          {(["ingest", "registry", "eda", "quality", "features"] as const).map(t => (
             <button
               key={t}
               onClick={() => setActiveTab(t)}
@@ -162,7 +163,7 @@ export default function OrionDataPage() {
                 activeTab === t ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {t === "ingest" ? "Ingest Data" : t === "eda" ? "EDA / Analysis" : t === "features" ? "Feature Builder" : "Dataset Registry"}
+              {t === "ingest" ? "Ingest Data" : t === "eda" ? "EDA / Analysis" : t === "features" ? "Feature Builder" : t === "quality" ? "Data Quality" : "Dataset Registry"}
             </button>
           ))}
         </div>
@@ -872,6 +873,383 @@ export default function OrionDataPage() {
             )}
           </div>
         )}
+
+        {/* DATA QUALITY */}
+        {activeTab === "quality" && (() => {
+          const numericCols = eda?.numericStats ? Object.entries(eda.numericStats as Record<string, any>) : [];
+          const catColsMap = eda?.catStats ? Object.entries(eda.catStats as Record<string, any>) : [];
+          const allColsLive = [
+            ...numericCols.map(([col, s]) => ({ name: col, type: "numeric", nullCount: s.nullCount ?? 0, nullPercent: s.completeness != null ? (100 - s.completeness).toFixed(1) : "0.0", uniqueCount: s.uniqueCount ?? "—", completeness: s.completeness ?? 100, histogram: s.histogram })),
+            ...catColsMap.map(([col, s]) => ({ name: col, type: "categorical", nullCount: s.nullCount ?? 0, nullPercent: "—", uniqueCount: s.uniqueCount ?? "—", completeness: s.nullCount === 0 ? 100 : parseFloat((100 - (s.nullCount / (eda.overview?.totalCustomers || 500)) * 100).toFixed(1)), histogram: null })),
+          ];
+          const avgCompletenessLive = numericCols.length > 0
+            ? Math.round(numericCols.reduce((a, [, s]) => a + (s.completeness ?? 100), 0) / numericCols.length)
+            : 100;
+          const totalNullsLive = numericCols.reduce((a, [, s]) => a + (s.nullCount ?? 0), 0) + catColsMap.reduce((a, [, s]) => a + (s.nullCount ?? 0), 0);
+          const risks = eda?.dataRisks ?? {};
+          const classImbalance = risks.classImbalance ?? {};
+          const outliers = risks.outliers ?? [];
+          const nullRisks = risks.nullRisks ?? [];
+          const duplicates = risks.duplicates ?? 0;
+          const lowVariance = risks.lowVariance ?? [];
+
+          const qualityScoreLive = Math.round(
+            avgCompletenessLive * 0.5 +
+            (duplicates === 0 ? 100 : Math.max(0, 100 - duplicates * 5)) * 0.2 +
+            (outliers.length === 0 ? 100 : Math.max(0, 100 - outliers.length * 10)) * 0.15 +
+            (nullRisks.length === 0 ? 100 : Math.max(0, 100 - nullRisks.length * 8)) * 0.15
+          );
+
+          const qsDs = qualitySource !== "live" ? datasets.find((d: any) => d.id === qualitySource) : null;
+          const dsCols = (qsDs?.columns as any[]) ?? [];
+          const dsReport = qsDs?.qualityReport as any;
+          const dsCompleteness = dsCols.length > 0
+            ? Math.round(dsCols.reduce((a: number, c: any) => a + (100 - parseFloat(c.nullPercent ?? "0")), 0) / dsCols.length)
+            : (dsReport?.overallScore ?? 100);
+
+          return (
+            <div className="space-y-4">
+              {/* Source Picker */}
+              <div className="flex flex-wrap gap-2 items-center">
+                <span className="text-xs text-muted-foreground mr-1">Source:</span>
+                <button
+                  onClick={() => setQualitySource("live")}
+                  data-testid="quality-source-live"
+                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${qualitySource === "live" ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                >
+                  <span className="flex items-center gap-1.5"><Database className="w-3 h-3" />Live Customer DB</span>
+                </button>
+                {datasets.map((ds: any) => (
+                  <button
+                    key={ds.id}
+                    onClick={() => setQualitySource(ds.id)}
+                    data-testid={`quality-source-ds-${ds.id}`}
+                    className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${qualitySource === ds.id ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {ds.name}
+                  </button>
+                ))}
+              </div>
+
+              {/* ── LIVE DB QUALITY ── */}
+              {qualitySource === "live" && (
+                <div className="space-y-4">
+                  {/* KPI row */}
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                    <div className="bg-card border rounded-lg p-4 flex flex-col items-center justify-center">
+                      <div className={`text-3xl font-bold ${qualityScoreLive >= 90 ? "text-green-400" : qualityScoreLive >= 70 ? "text-amber-400" : "text-red-400"}`}>{qualityScoreLive}</div>
+                      <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wider">Quality Score</div>
+                      <div className="mt-2 w-full h-1.5 bg-muted rounded-full overflow-hidden">
+                        <div className={`h-full rounded-full ${qualityScoreLive >= 90 ? "bg-green-500" : qualityScoreLive >= 70 ? "bg-amber-500" : "bg-red-500"}`} style={{ width: `${qualityScoreLive}%` }} />
+                      </div>
+                    </div>
+                    <KpiCard label="Total Records" value={(eda?.overview?.totalCustomers ?? 500).toLocaleString()} />
+                    <KpiCard label="Completeness" value={`${avgCompletenessLive}%`} color={avgCompletenessLive >= 95 ? "green" : "amber"} />
+                    <KpiCard label="Missing Values" value={totalNullsLive.toLocaleString()} color={totalNullsLive === 0 ? "green" : "amber"} />
+                    <KpiCard label="Duplicate Rows" value={duplicates} color={duplicates === 0 ? "green" : "red"} />
+                  </div>
+
+                  {/* Class Distribution + Risks */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* Class Distribution */}
+                    <div className="bg-card border rounded-lg p-4 space-y-3">
+                      <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><BarChart2 className="w-3.5 h-3.5" />Class Distribution</h4>
+                      {(() => {
+                        const total = eda?.overview?.totalCustomers ?? 500;
+                        const churned = eda?.overview?.churnedCustomers ?? 160;
+                        const retained = total - churned;
+                        const churnPct = Math.round((churned / total) * 100);
+                        const retainedPct = 100 - churnPct;
+                        return (
+                          <div className="space-y-2">
+                            <div>
+                              <div className="flex justify-between text-[10px] mb-0.5"><span className="text-muted-foreground">Retained</span><span className="font-mono">{retained} ({retainedPct}%)</span></div>
+                              <div className="h-3 bg-muted rounded-full overflow-hidden"><div className="h-full bg-green-500 rounded-full" style={{ width: `${retainedPct}%` }} /></div>
+                            </div>
+                            <div>
+                              <div className="flex justify-between text-[10px] mb-0.5"><span className="text-muted-foreground">Churned</span><span className="font-mono">{churned} ({churnPct}%)</span></div>
+                              <div className="h-3 bg-muted rounded-full overflow-hidden"><div className="h-full bg-red-500 rounded-full" style={{ width: `${churnPct}%` }} /></div>
+                            </div>
+                            <div className={`mt-3 p-2 rounded text-[10px] ${churnPct > 35 ? "bg-red-500/10 text-red-400 border border-red-500/20" : churnPct > 25 ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" : "bg-green-500/10 text-green-400 border border-green-500/20"}`}>
+                              {churnPct > 35 ? "⚠ Severe class imbalance — consider SMOTE or class weighting" : churnPct > 25 ? "⚠ Moderate imbalance — monitor model bias" : "✓ Acceptable class balance"}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Data Risks */}
+                    <div className="bg-card border rounded-lg p-4 space-y-2 md:col-span-2">
+                      <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><ShieldAlert className="w-3.5 h-3.5" />Data Risk Alerts</h4>
+                      {nullRisks.length === 0 && outliers.length === 0 && duplicates === 0 && lowVariance.length === 0 ? (
+                        <div className="flex items-center gap-2 text-xs text-green-400 py-2"><CheckCircle2 className="w-4 h-4" />No data quality issues detected — dataset is clean.</div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {duplicates > 0 && (
+                            <div className="flex items-start gap-2 p-2 rounded bg-red-500/10 border border-red-500/20 text-[10px]">
+                              <XCircle className="w-3.5 h-3.5 text-red-400 mt-0.5 flex-shrink-0" />
+                              <div><span className="text-red-400 font-medium">Duplicate Rows:</span> <span className="text-muted-foreground">{duplicates} duplicate records found — deduplication recommended</span></div>
+                            </div>
+                          )}
+                          {nullRisks.map((r: any) => (
+                            <div key={r.col} className="flex items-start gap-2 p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[10px]">
+                              <AlertCircle className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
+                              <div><span className="text-amber-400 font-medium">{r.col}:</span> <span className="text-muted-foreground">{r.nullCount} missing values ({(100 - r.completeness).toFixed(1)}% null rate)</span></div>
+                            </div>
+                          ))}
+                          {outliers.map((col: string) => (
+                            <div key={col} className="flex items-start gap-2 p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[10px]">
+                              <TrendingUp className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
+                              <div><span className="text-amber-400 font-medium">{col}:</span> <span className="text-muted-foreground">Potential outliers detected — review distribution</span></div>
+                            </div>
+                          ))}
+                          {lowVariance.map((col: string) => (
+                            <div key={col} className="flex items-start gap-2 p-2 rounded bg-blue-500/10 border border-blue-500/20 text-[10px]">
+                              <AlertCircle className="w-3.5 h-3.5 text-blue-400 mt-0.5 flex-shrink-0" />
+                              <div><span className="text-blue-400 font-medium">{col}:</span> <span className="text-muted-foreground">Near-zero variance — consider dropping from feature set</span></div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Per-feature Quality Table + Distribution */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-card border rounded-lg overflow-hidden">
+                      <div className="px-4 py-3 border-b">
+                        <h4 className="text-xs font-semibold flex items-center gap-2"><ShieldCheck className="w-3.5 h-3.5 text-primary" />Per-Feature Quality</h4>
+                      </div>
+                      <div className="overflow-auto max-h-64">
+                        <table className="w-full text-[10px]">
+                          <thead className="sticky top-0">
+                            <tr className="border-b bg-muted/40">
+                              {["Feature", "Type", "Nulls", "Null %", "Completeness"].map(h => (
+                                <th key={h} className="px-3 py-2 text-left text-muted-foreground font-medium">{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {allColsLive.map(col => (
+                              <tr key={col.name} className="border-b hover:bg-muted/10" data-testid={`quality-row-live-${col.name}`}>
+                                <td className="px-3 py-1.5 font-mono text-primary">{col.name}</td>
+                                <td className="px-3 py-1.5 text-muted-foreground">{col.type}</td>
+                                <td className="px-3 py-1.5">{col.nullCount}</td>
+                                <td className="px-3 py-1.5">{col.nullCount === 0 ? "0.0" : col.nullPercent}%</td>
+                                <td className="px-3 py-1.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                                      <div className={`h-full rounded-full ${col.completeness >= 95 ? "bg-green-500" : col.completeness >= 80 ? "bg-amber-500" : "bg-red-500"}`} style={{ width: `${col.completeness}%` }} />
+                                    </div>
+                                    <span className="w-8 text-right">{col.completeness}%</span>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Key Feature Distributions */}
+                    <div className="bg-card border rounded-lg overflow-hidden">
+                      <div className="px-4 py-3 border-b flex items-center justify-between">
+                        <h4 className="text-xs font-semibold flex items-center gap-2"><BarChart2 className="w-3.5 h-3.5 text-primary" />Feature Distributions</h4>
+                      </div>
+                      <div className="p-4 space-y-4 overflow-auto max-h-64">
+                        {numericCols.slice(0, 4).map(([col, s]) => {
+                          const hist = s.histogram as { label: string; count: number; churnCount?: number }[] | undefined;
+                          if (!hist || hist.length === 0) return null;
+                          const maxCount = Math.max(...hist.map((b: any) => b.count));
+                          return (
+                            <div key={col}>
+                              <div className="text-[10px] font-medium text-muted-foreground mb-1">{col}</div>
+                              <div className="space-y-0.5">
+                                {hist.map((bin: any, i: number) => (
+                                  <HistogramBar key={i} label={bin.label} count={bin.count} max={maxCount} churnCount={bin.churnCount} />
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ── UPLOADED DATASET QUALITY ── */}
+              {qualitySource !== "live" && (() => {
+                if (!qsDs) return <div className="text-xs text-muted-foreground p-6 text-center">Select a dataset above.</div>;
+                const numericDsCols = dsCols.filter((c: any) => c.type === "numeric" || c.type === "number");
+                const catDsCols = dsCols.filter((c: any) => c.type !== "numeric" && c.type !== "number");
+                const totalNullsDs = dsCols.reduce((a: number, c: any) => a + (c.nullCount ?? 0), 0);
+                const qualityScoreDs = dsReport?.overallScore ?? dsCompleteness;
+                const issueCount = dsReport?.totalIssues ?? dsCols.filter((c: any) => parseFloat(c.nullPercent ?? "0") > 0).length;
+
+                return (
+                  <div className="space-y-4">
+                    {/* KPI row */}
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                      <div className="bg-card border rounded-lg p-4 flex flex-col items-center justify-center">
+                        <div className={`text-3xl font-bold ${qualityScoreDs >= 90 ? "text-green-400" : qualityScoreDs >= 70 ? "text-amber-400" : "text-red-400"}`}>{qualityScoreDs}</div>
+                        <div className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wider">Quality Score</div>
+                        <div className="mt-2 w-full h-1.5 bg-muted rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full ${qualityScoreDs >= 90 ? "bg-green-500" : qualityScoreDs >= 70 ? "bg-amber-500" : "bg-red-500"}`} style={{ width: `${qualityScoreDs}%` }} />
+                        </div>
+                      </div>
+                      <KpiCard label="Row Count" value={(qsDs.rowCount ?? 0).toLocaleString()} />
+                      <KpiCard label="Columns" value={dsCols.length || (qsDs as any).columnCount || "—"} />
+                      <KpiCard label="Completeness" value={`${dsCompleteness}%`} color={dsCompleteness >= 95 ? "green" : "amber"} />
+                      <KpiCard label="Issues Found" value={issueCount} color={issueCount === 0 ? "green" : issueCount <= 3 ? "amber" : "red"} />
+                    </div>
+
+                    {/* Issues + Type breakdown */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="bg-card border rounded-lg p-4 space-y-2">
+                        <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><BarChart2 className="w-3.5 h-3.5" />Schema Overview</h4>
+                        <div className="space-y-1.5 text-[10px]">
+                          <StatRow label="Dataset Name" value={qsDs.name} />
+                          <StatRow label="Total Rows" value={(qsDs.rowCount ?? 0).toLocaleString()} />
+                          <StatRow label="Total Columns" value={dsCols.length || (qsDs as any).columnCount || "—"} />
+                          <StatRow label="Numeric Cols" value={numericDsCols.length} />
+                          <StatRow label="Categorical Cols" value={catDsCols.length} />
+                          <StatRow label="Total Nulls" value={totalNullsDs} />
+                          <StatRow label="Status" value={(qsDs as any).status ?? "uploaded"} />
+                        </div>
+                      </div>
+
+                      <div className="bg-card border rounded-lg p-4 space-y-2 md:col-span-2">
+                        <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><ShieldAlert className="w-3.5 h-3.5" />Quality Issues</h4>
+                        {(() => {
+                          const issues: any[] = dsReport?.issues ?? dsCols.filter((c: any) => parseFloat(c.nullPercent ?? "0") > 0).map((c: any) => ({
+                            severity: parseFloat(c.nullPercent) > 20 ? "high" : "medium",
+                            type: "Missing Values",
+                            column: c.name,
+                            description: `${c.nullPercent}% missing values (${c.nullCount} of ${qsDs.rowCount} records)`,
+                          }));
+                          if (issues.length === 0) return <div className="flex items-center gap-2 text-xs text-green-400 py-2"><CheckCircle2 className="w-4 h-4" />No quality issues found — dataset is clean.</div>;
+                          return (
+                            <div className="space-y-1.5 overflow-auto max-h-48">
+                              {issues.map((iss: any, i: number) => (
+                                <div key={i} className={`flex items-start gap-2 p-2 rounded text-[10px] ${iss.severity === "high" ? "bg-red-500/10 border border-red-500/20" : iss.severity === "medium" ? "bg-amber-500/10 border border-amber-500/20" : "bg-blue-500/10 border border-blue-500/20"}`}>
+                                  {iss.severity === "high" ? <XCircle className="w-3.5 h-3.5 text-red-400 mt-0.5 flex-shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />}
+                                  <div>
+                                    <span className={`font-medium ${iss.severity === "high" ? "text-red-400" : "text-amber-400"}`}>{iss.column ?? iss.type}:</span>{" "}
+                                    <span className="text-muted-foreground">{iss.description}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </div>
+
+                    {/* Per-column table + distribution */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-card border rounded-lg overflow-hidden">
+                        <div className="px-4 py-3 border-b">
+                          <h4 className="text-xs font-semibold flex items-center gap-2"><ShieldCheck className="w-3.5 h-3.5 text-primary" />Per-Column Quality</h4>
+                        </div>
+                        {dsCols.length === 0 ? (
+                          <div className="p-6 text-center text-xs text-muted-foreground">No column metadata available for this dataset.</div>
+                        ) : (
+                          <div className="overflow-auto max-h-64">
+                            <table className="w-full text-[10px]">
+                              <thead className="sticky top-0">
+                                <tr className="border-b bg-muted/40">
+                                  {["Column", "Type", "Nulls", "Null %", "Unique", "Completeness"].map(h => (
+                                    <th key={h} className="px-3 py-2 text-left text-muted-foreground font-medium">{h}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {dsCols.map((col: any) => {
+                                  const comp = parseFloat(col.nullPercent ?? "0") > 0 ? Math.round(100 - parseFloat(col.nullPercent)) : 100;
+                                  return (
+                                    <tr key={col.name} className="border-b hover:bg-muted/10" data-testid={`quality-row-ds-${col.name}`}>
+                                      <td className="px-3 py-1.5 font-mono text-primary">{col.name}</td>
+                                      <td className="px-3 py-1.5 text-muted-foreground">{col.type}</td>
+                                      <td className="px-3 py-1.5">{col.nullCount ?? 0}</td>
+                                      <td className="px-3 py-1.5">{col.nullPercent ?? "0.0"}%</td>
+                                      <td className="px-3 py-1.5">{col.uniqueCount ?? "—"}</td>
+                                      <td className="px-3 py-1.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                                            <div className={`h-full rounded-full ${comp >= 95 ? "bg-green-500" : comp >= 80 ? "bg-amber-500" : "bg-red-500"}`} style={{ width: `${comp}%` }} />
+                                          </div>
+                                          <span className="w-8 text-right">{comp}%</span>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Column distribution bars */}
+                      <div className="bg-card border rounded-lg overflow-hidden">
+                        <div className="px-4 py-3 border-b">
+                          <h4 className="text-xs font-semibold flex items-center gap-2"><BarChart2 className="w-3.5 h-3.5 text-primary" />Data Distribution</h4>
+                        </div>
+                        <div className="p-4 space-y-4 overflow-auto max-h-64">
+                          {dsCols.length === 0 ? (
+                            <div className="text-xs text-muted-foreground text-center py-4">No distribution data available.</div>
+                          ) : (
+                            dsCols.slice(0, 5).map((col: any) => {
+                              if (col.type === "numeric" || col.type === "number") {
+                                const ns = col.numericStats;
+                                if (!ns) return null;
+                                return (
+                                  <div key={col.name}>
+                                    <div className="text-[10px] font-medium text-muted-foreground mb-1">{col.name} <span className="opacity-50">(min {ns.min?.toFixed(1)} / max {ns.max?.toFixed(1)} / mean {ns.mean?.toFixed(1)})</span></div>
+                                    <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+                                      <div className="h-full bg-primary/60 rounded-full" style={{ width: "100%" }} />
+                                    </div>
+                                    {ns.histogram && (
+                                      <div className="mt-1 space-y-0.5">
+                                        {(ns.histogram as any[]).map((b: any, i: number) => (
+                                          <HistogramBar key={i} label={b.label} count={b.count} max={Math.max(...(ns.histogram as any[]).map((x: any) => x.count))} />
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              } else {
+                                const cs = col.categoricalStats;
+                                if (!cs?.top) return (
+                                  <div key={col.name}>
+                                    <div className="text-[10px] font-medium text-muted-foreground mb-1">{col.name} <span className="opacity-50">({col.uniqueCount} unique)</span></div>
+                                    <div className="text-[10px] text-muted-foreground">No distribution detail available.</div>
+                                  </div>
+                                );
+                                const maxCat = Math.max(...Object.values(cs.top as Record<string, number>));
+                                return (
+                                  <div key={col.name}>
+                                    <div className="text-[10px] font-medium text-muted-foreground mb-1">{col.name} <span className="opacity-50">({col.uniqueCount} unique values)</span></div>
+                                    <div className="space-y-0.5">
+                                      {Object.entries(cs.top as Record<string, number>).slice(0, 5).map(([val, cnt]) => (
+                                        <HistogramBar key={val} label={val} count={cnt} max={maxCat} />
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              }
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          );
+        })()}
 
         {/* FEATURE BUILDER */}
         {activeTab === "features" && (
