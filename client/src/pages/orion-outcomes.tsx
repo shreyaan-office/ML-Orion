@@ -1,108 +1,264 @@
-import { useQuery } from "@tanstack/react-query";
-import { OrionLayout, KpiCard } from "@/components/orion-layout";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { OrionLayout, KpiCard, StatusBadge } from "@/components/orion-layout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, CartesianGrid } from "recharts";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+
+const OUTCOME_COLORS = { retained: "#22c55e", churned: "#ef4444", downgraded: "#f59e0b", pending: "#94a3b8" };
 
 export default function OrionOutcomes() {
-  const { data, isLoading } = useQuery<any>({ queryKey: ["/api/orion/outcomes"] });
-  const summary = data?.summary ?? {};
-  const accuracy = data?.modelAccuracy ?? [];
-  const funnel = data?.saveFunnel ?? [];
-  const revenue = data?.revenueImpact ?? [];
+  const qc = useQueryClient();
+  const { toast } = useToast();
 
-  const saveRate = summary.successfulSaves && summary.saveActions
-    ? ((summary.successfulSaves / summary.saveActions) * 100).toFixed(1)
-    : "—";
+  // Same data as Retention Action Center — single source of truth
+  const { data: retention, isLoading } = useQuery<any>({ queryKey: ["/api/analytics/retention"] });
+  const { data: allPreds = [] } = useQuery<any[]>({ queryKey: ["/api/predictions"] });
+  const { data: models = [] } = useQuery<any[]>({ queryKey: ["/api/models"] });
+
+  const updateRecMut = useMutation({
+    mutationFn: ({ id, data }: { id: number; data: any }) => apiRequest("PATCH", `/api/recommendations/${id}`, data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["/api/analytics/retention"] }); toast({ title: "Updated" }); },
+  });
+
+  const tracker = retention?.tracker || {};
+  const recs = retention?.recommendedActions || [];
+  const queue = retention?.queue || { pending: [], inProgress: [], completed: [], declined: [] };
+
+  // Outcome breakdown
+  const completed = queue.completed || [];
+  const outcomeCounts = { retained: 0, churned: 0, downgraded: 0 };
+  completed.forEach((r: any) => { if (r.outcome && outcomeCounts.hasOwnProperty(r.outcome)) (outcomeCounts as any)[r.outcome]++; });
+  const outcomePie = Object.entries(outcomeCounts).filter(([, v]) => v > 0).map(([k, v]) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), value: v, color: (OUTCOME_COLORS as any)[k] }));
+
+  // Action type breakdown
+  const actionTypeCounts: Record<string, { total: number; saved: number }> = {};
+  recs.forEach((r: any) => {
+    const t = r.actionType || "Unknown";
+    if (!actionTypeCounts[t]) actionTypeCounts[t] = { total: 0, saved: 0 };
+    actionTypeCounts[t].total++;
+    if (r.outcome === "retained") actionTypeCounts[t].saved++;
+  });
+  const actionData = Object.entries(actionTypeCounts).map(([name, d]) => ({
+    name, total: d.total, saved: d.saved, rate: d.total > 0 ? parseFloat(((d.saved / d.total) * 100).toFixed(1)) : 0,
+  })).sort((a, b) => b.total - a.total).slice(0, 8);
+
+  // Revenue impact by month (from completed recs that have executedAt)
+  const monthlyRevenue: Record<string, number> = {};
+  completed.forEach((r: any) => {
+    if (r.executedAt && r.outcome === "retained" && r.estimatedImpact) {
+      const m = new Date(r.executedAt).toISOString().slice(0, 7);
+      monthlyRevenue[m] = (monthlyRevenue[m] || 0) + r.estimatedImpact;
+    }
+  });
+  const revenueTimeline = Object.entries(monthlyRevenue).sort().map(([month, revenue]) => ({ month, revenue: Math.round(revenue) }));
+
+  // Model attribution
+  const predByModel: Record<number, number> = {};
+  (allPreds as any[]).forEach((p: any) => { predByModel[p.modelId] = (predByModel[p.modelId] || 0) + 1; });
 
   return (
-    <OrionLayout page="Outcome Measurement" pageNumber={13}>
-      <div className="p-6 space-y-6">
-        <div className="grid grid-cols-4 gap-4">
-          {isLoading ? Array(4).fill(0).map((_, i) => <div key={i} className="h-20 bg-muted animate-pulse rounded-lg" />) : <>
-            <KpiCard label="Total Predictions" value={summary.totalPredictions?.toLocaleString() ?? 0} />
-            <KpiCard label="Actual Churn" value={summary.actualChurn?.toLocaleString() ?? 0} color="red" />
-            <KpiCard label="Save Success Rate" value={`${saveRate}%`} color="green" />
-            <KpiCard label="Revenue Protected" value={`$${((summary.revenueProtected ?? 0) / 1000).toFixed(0)}K`} color="blue" />
-          </>}
-        </div>
+    <OrionLayout title="Outcomes & Recommendations" subtitle="Retention action results — same data as Retention Action Center" isLoading={isLoading}>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+        <KpiCard label="Actions Triggered" value={tracker.actionsTriggered ?? "—"} />
+        <KpiCard label="Actions Completed" value={tracker.actionsExecuted ?? "—"} />
+        <KpiCard label="Save Success Rate" value={tracker.saveSuccessRate != null ? `${tracker.saveSuccessRate}%` : "—"} trend="up" />
+        <KpiCard label="Revenue Protected" value={tracker.totalImpactGenerated != null ? `$${(tracker.totalImpactGenerated / 1000).toFixed(0)}K` : "—"} trend="up" />
+        <KpiCard label="Cost Spent" value={tracker.totalCostSpent != null ? `$${(tracker.totalCostSpent / 1000).toFixed(1)}K` : "—"} />
+        <KpiCard label="ROI" value={tracker.totalCostSpent > 0 ? `${((tracker.totalImpactGenerated / tracker.totalCostSpent)).toFixed(1)}×` : "—"} trend="up" />
+        <KpiCard label="In Progress" value={(queue.inProgress || []).length} />
+        <KpiCard label="Pending Review" value={(queue.pending || []).length} />
+      </div>
 
-        <Tabs defaultValue="accuracy">
-          <TabsList className="h-8">
-            <TabsTrigger value="accuracy" className="text-xs" data-testid="tab-accuracy">Model Accuracy</TabsTrigger>
-            <TabsTrigger value="funnel" className="text-xs" data-testid="tab-funnel">Save Funnel</TabsTrigger>
-            <TabsTrigger value="revenue" className="text-xs" data-testid="tab-revenue">Revenue Impact</TabsTrigger>
-          </TabsList>
+      <Tabs defaultValue="overview">
+        <TabsList className="mb-4">
+          <TabsTrigger value="overview" data-testid="tab-outcomes-overview">Outcome Analysis</TabsTrigger>
+          <TabsTrigger value="actions" data-testid="tab-outcomes-actions">Action Queue</TabsTrigger>
+          <TabsTrigger value="predictions" data-testid="tab-outcomes-predictions">ML Predictions</TabsTrigger>
+        </TabsList>
 
-          <TabsContent value="accuracy" className="mt-4">
-            <div className="border rounded-lg overflow-hidden">
-              <div className="px-4 py-2.5 border-b bg-muted/30 text-xs font-medium">Post-Deployment Model Accuracy — Q1 2026</div>
+        <TabsContent value="overview">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+            <div className="border rounded-lg p-4 bg-card">
+              <h3 className="text-sm font-semibold mb-3">Outcome Distribution</h3>
+              {outcomePie.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-6">No completed actions yet.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={180}>
+                  <PieChart>
+                    <Pie data={outcomePie} dataKey="value" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name}: ${value}`} labelLine={false}>
+                      {outcomePie.map((entry, i) => <Cell key={i} fill={entry.color} />)}
+                    </Pie>
+                    <Tooltip />
+                  </PieChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            <div className="border rounded-lg p-4 bg-card col-span-2">
+              <h3 className="text-sm font-semibold mb-3">Save Rate by Action Type</h3>
+              {actionData.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-6">No action data yet.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={180}>
+                  <BarChart data={actionData} margin={{ left: -10 }}>
+                    <XAxis dataKey="name" tick={{ fontSize: 9 }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} unit="%" />
+                    <Tooltip formatter={(v: any) => `${v}%`} />
+                    <Bar dataKey="rate" name="Save Rate %" fill="#10b981" radius={[2, 2, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          {revenueTimeline.length > 0 && (
+            <div className="border rounded-lg p-4 bg-card mb-4">
+              <h3 className="text-sm font-semibold mb-3">Revenue Protected Timeline</h3>
+              <ResponsiveContainer width="100%" height={150}>
+                <LineChart data={revenueTimeline} margin={{ left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                  <YAxis tick={{ fontSize: 10 }} />
+                  <Tooltip formatter={(v: any) => `$${v.toLocaleString()}`} />
+                  <Line type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2} dot={false} name="Revenue Protected" />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          <div className="border rounded-lg p-4 bg-card">
+            <h3 className="text-sm font-semibold mb-3">Action Type Performance</h3>
+            <div className="overflow-x-auto">
               <table className="w-full text-xs">
-                <thead className="bg-muted/80">
-                  <tr>{["Model", "Period", "AUC", "Precision", "Recall", "F1", "Brier Score"].map(h => (
-                    <th key={h} className="text-left px-4 py-2.5 font-medium text-muted-foreground">{h}</th>
-                  ))}</tr>
-                </thead>
+                <thead className="bg-muted/50"><tr>{["Action Type", "Total", "Retained", "Save Rate", "Avg Impact", "Avg Cost"].map(h => <th key={h} className="text-left p-3 font-medium text-muted-foreground">{h}</th>)}</tr></thead>
                 <tbody>
-                  {isLoading ? <tr><td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">Loading...</td></tr> :
-                    accuracy.map((m: any) => (
-                      <tr key={m.model} className="border-t" data-testid={`row-outcome-${m.model}`}>
-                        <td className="px-4 py-2.5 font-medium">{m.model}</td>
-                        <td className="px-4 py-2.5 text-muted-foreground">{m.period}</td>
-                        <td className="px-4 py-2.5 font-mono">{m.auc > 0 ? m.auc.toFixed(3) : "—"}</td>
-                        <td className="px-4 py-2.5 font-mono">{m.precision.toFixed(2)}</td>
-                        <td className="px-4 py-2.5 font-mono">{m.recall.toFixed(2)}</td>
-                        <td className="px-4 py-2.5 font-mono">{m.f1.toFixed(2)}</td>
-                        <td className="px-4 py-2.5 font-mono">{m.brier > 0 ? m.brier.toFixed(3) : "—"}</td>
+                  {actionData.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No data yet.</td></tr>}
+                  {actionData.map((a, i) => {
+                    const typeRecs = recs.filter((r: any) => r.actionType === a.name);
+                    const avgImpact = typeRecs.length > 0 ? typeRecs.reduce((s: number, r: any) => s + (r.estimatedImpact || 0), 0) / typeRecs.length : 0;
+                    const avgCost = typeRecs.length > 0 ? typeRecs.reduce((s: number, r: any) => s + (r.estimatedCost || 0), 0) / typeRecs.length : 0;
+                    return (
+                      <tr key={i} className="border-t">
+                        <td className="p-3 font-medium">{a.name.replace(/_/g, " ")}</td>
+                        <td className="p-3">{a.total}</td>
+                        <td className="p-3 text-green-600">{a.saved}</td>
+                        <td className="p-3"><Badge className={a.rate >= 60 ? "bg-green-100 text-green-700" : a.rate >= 30 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}>{a.rate}%</Badge></td>
+                        <td className="p-3">{avgImpact > 0 ? `$${avgImpact.toFixed(0)}` : "—"}</td>
+                        <td className="p-3">{avgCost > 0 ? `$${avgCost.toFixed(0)}` : "—"}</td>
                       </tr>
-                    ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-          </TabsContent>
+          </div>
+        </TabsContent>
 
-          <TabsContent value="funnel" className="mt-4">
-            <div className="border rounded-lg p-5">
-              <h3 className="text-sm font-semibold mb-4">Customer Save Funnel</h3>
-              <div className="space-y-3">
-                {funnel.map((f: any, i: number) => (
-                  <div key={f.stage} className="flex items-center gap-4" data-testid={`row-funnel-${i}`}>
-                    <div className="w-40 text-xs text-muted-foreground text-right shrink-0">{f.stage}</div>
-                    <div className="flex-1 h-9 bg-muted rounded overflow-hidden relative">
-                      <div className="h-full rounded flex items-center justify-end pr-3"
-                        style={{ width: `${(f.count / funnel[0].count) * 100}%`, background: i === 0 ? "#2563eb" : i === 1 ? "#7c3aed" : i === 2 ? "#ea580c" : "#16a34a" }}>
-                        <span className="text-white text-xs font-medium">{f.count.toLocaleString()}</span>
-                      </div>
-                    </div>
-                    <div className="w-16 text-xs text-muted-foreground">
-                      {i > 0 ? `${((f.count / funnel[i - 1].count) * 100).toFixed(0)}%` : "100%"}
-                    </div>
+        <TabsContent value="actions">
+          <div className="space-y-4">
+            {["inProgress", "pending", "completed", "declined"].map(status => {
+              const statusRecs = (queue[status] || []) as any[];
+              const label = { inProgress: "In Progress", pending: "Pending", completed: "Completed", declined: "Declined" }[status];
+              return (
+                <div key={status} className="border rounded-lg bg-card">
+                  <div className="p-3 border-b flex items-center justify-between">
+                    <h3 className="text-sm font-semibold">{label}</h3>
+                    <Badge variant="outline">{statusRecs.length}</Badge>
                   </div>
-                ))}
-              </div>
-            </div>
-          </TabsContent>
+                  {statusRecs.length === 0 ? (
+                    <p className="text-xs text-muted-foreground p-4">None</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/50"><tr>{["Customer", "Action", "Priority", "Impact", "Cost", "Outcome", ...(status === "pending" ? ["Actions"] : [])].map(h => <th key={h} className="text-left p-3 font-medium text-muted-foreground">{h}</th>)}</tr></thead>
+                        <tbody>
+                          {statusRecs.slice(0, 20).map((r: any) => (
+                            <tr key={r.id} className="border-t hover:bg-muted/20" data-testid={`row-rec-${r.id}`}>
+                              <td className="p-3 font-medium">{r.customerName || `#${r.customerId}`}</td>
+                              <td className="p-3">{r.actionType?.replace(/_/g, " ")}</td>
+                              <td className="p-3"><Badge className={r.priority === "high" ? "bg-red-100 text-red-700" : r.priority === "medium" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"}>{r.priority}</Badge></td>
+                              <td className="p-3">{r.estimatedImpact ? `$${r.estimatedImpact.toFixed(0)}` : "—"}</td>
+                              <td className="p-3">{r.estimatedCost ? `$${r.estimatedCost.toFixed(0)}` : "—"}</td>
+                              <td className="p-3">{r.outcome ? <Badge className={(OUTCOME_COLORS as any)[r.outcome] ? "" : ""} style={{ backgroundColor: `${(OUTCOME_COLORS as any)[r.outcome]}20`, color: (OUTCOME_COLORS as any)[r.outcome] }}>{r.outcome}</Badge> : <span className="text-muted-foreground">—</span>}</td>
+                              {status === "pending" && (
+                                <td className="p-3">
+                                  <div className="flex gap-1">
+                                    <Button size="sm" className="h-5 text-[10px]" onClick={() => updateRecMut.mutate({ id: r.id, data: { status: "in_progress" } })}>Start</Button>
+                                    <Button size="sm" variant="outline" className="h-5 text-[10px]" onClick={() => updateRecMut.mutate({ id: r.id, data: { status: "declined" } })}>Decline</Button>
+                                  </div>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </TabsContent>
 
-          <TabsContent value="revenue" className="mt-4">
-            <div className="border rounded-lg p-5">
-              <h3 className="text-sm font-semibold mb-4">Monthly Revenue Protected vs Lost</h3>
-              <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={revenue}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="month" tick={{ fontSize: 10 }} />
-                  <YAxis tickFormatter={v => `$${(v / 1000).toFixed(0)}K`} tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(v: any) => [`$${v.toLocaleString()}`, ""]} />
-                  <Bar dataKey="protected" fill="#16a34a" radius={[4, 4, 0, 0]} name="Revenue Protected" />
-                  <Bar dataKey="lost" fill="#dc2626" radius={[4, 4, 0, 0]} name="Revenue Lost" />
-                </BarChart>
-              </ResponsiveContainer>
-              <div className="flex items-center gap-4 mt-2 text-[10px]">
-                <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-emerald-500" /><span>Protected</span></div>
-                <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-red-500" /><span>Lost</span></div>
-              </div>
+        <TabsContent value="predictions">
+          <div className="border rounded-lg bg-card">
+            <div className="p-4 border-b">
+              <h3 className="text-sm font-semibold">Model Attribution</h3>
+              <p className="text-xs text-muted-foreground mt-1">How many predictions each model has generated</p>
             </div>
-          </TabsContent>
-        </Tabs>
-      </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50"><tr>{["Model", "Algorithm", "Status", "Predictions Generated", "% of Total"].map(h => <th key={h} className="text-left p-3 font-medium text-muted-foreground">{h}</th>)}</tr></thead>
+                <tbody>
+                  {(models as any[]).length === 0 && <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No models trained yet.</td></tr>}
+                  {(models as any[]).map(m => {
+                    const cnt = predByModel[m.id] || 0;
+                    const pct = (allPreds as any[]).length > 0 ? ((cnt / (allPreds as any[]).length) * 100).toFixed(1) : "0";
+                    return (
+                      <tr key={m.id} className="border-t">
+                        <td className="p-3 font-medium max-w-[200px] truncate">{m.name}</td>
+                        <td className="p-3">{m.algorithm}</td>
+                        <td className="p-3"><StatusBadge status={m.isDeployed ? "Production" : m.status} /></td>
+                        <td className="p-3">{cnt.toLocaleString()}</td>
+                        <td className="p-3">
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 w-20 bg-muted rounded-full overflow-hidden"><div className="h-full bg-primary rounded-full" style={{ width: `${pct}%` }} /></div>
+                            <span>{pct}%</span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="border rounded-lg bg-card mt-4">
+            <div className="p-4 border-b"><h3 className="text-sm font-semibold">Recent Predictions</h3></div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50"><tr>{["Customer ID", "Risk Category", "Churn Probability", "Recommended Action", "Predicted At"].map(h => <th key={h} className="text-left p-3 font-medium text-muted-foreground">{h}</th>)}</tr></thead>
+                <tbody>
+                  {(allPreds as any[]).slice(0, 20).map((p: any) => (
+                    <tr key={p.id} className="border-t hover:bg-muted/20">
+                      <td className="p-3">#{p.customerId}</td>
+                      <td className="p-3"><Badge className={p.riskCategory === "high" ? "bg-red-100 text-red-700" : p.riskCategory === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"}>{p.riskCategory}</Badge></td>
+                      <td className="p-3 font-mono">{(p.churnProbability * 100).toFixed(1)}%</td>
+                      <td className="p-3 text-muted-foreground max-w-[220px] truncate">{p.recommendedAction || "—"}</td>
+                      <td className="p-3 text-muted-foreground">{new Date(p.predictedAt).toLocaleDateString()}</td>
+                    </tr>
+                  ))}
+                  {(allPreds as any[]).length === 0 && <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No predictions yet. Deploy a model and score customers.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
     </OrionLayout>
   );
 }

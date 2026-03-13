@@ -50,19 +50,11 @@ const strategyItems = [
 ];
 
 const orionItems = [
-  { title: "Model Portfolio", url: "/orion/portfolio", icon: BriefcaseBusiness },
-  { title: "Use Case Pipeline", url: "/orion/pipeline", icon: Workflow },
-  { title: "Data Onboarding", url: "/orion/onboarding", icon: Upload },
-  { title: "Data Assets Registry", url: "/orion/registry", icon: FolderOpen },
-  { title: "Data Readiness & Quality", url: "/orion/quality", icon: ClipboardCheck },
-  { title: "Exploratory Analysis", url: "/orion/eda", icon: BarChart3 },
-  { title: "Feature Studio", url: "/orion/features", icon: GitBranch },
+  { title: "ML Overview", url: "/orion/overview", icon: BriefcaseBusiness },
+  { title: "Data Hub", url: "/orion/data", icon: Database },
   { title: "Experiment Lab", url: "/orion/experiments", icon: FlaskConical },
-  { title: "Model Validation", url: "/orion/validation", icon: CheckCircle2 },
-  { title: "Deployment Center", url: "/orion/deployment", icon: Rocket },
-  { title: "Monitoring & Drift", url: "/orion/monitoring", icon: MonitorDot },
-  { title: "Recommendation Engine", url: "/orion/recommendations", icon: Bot },
-  { title: "Outcome Measurement", url: "/orion/outcomes", icon: TrendingUp },
+  { title: "Deployment & Scoring", url: "/orion/deploy", icon: Rocket },
+  { title: "Outcomes & Recommendations", url: "/orion/outcomes", icon: TrendingUp },
   { title: "Governance & Audit", url: "/orion/governance", icon: Gavel },
 ];
 
