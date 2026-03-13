@@ -997,18 +997,24 @@ export default function OrionDataPage() {
                               <div><span className="text-amber-400 font-medium">{r.col}:</span> <span className="text-muted-foreground">{r.nullCount} missing values ({(100 - r.completeness).toFixed(1)}% null rate)</span></div>
                             </div>
                           ))}
-                          {outliers.map((col: string) => (
-                            <div key={col} className="flex items-start gap-2 p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[10px]">
-                              <TrendingUp className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
-                              <div><span className="text-amber-400 font-medium">{col}:</span> <span className="text-muted-foreground">Potential outliers detected — review distribution</span></div>
-                            </div>
-                          ))}
-                          {lowVariance.map((col: string) => (
-                            <div key={col} className="flex items-start gap-2 p-2 rounded bg-blue-500/10 border border-blue-500/20 text-[10px]">
-                              <AlertCircle className="w-3.5 h-3.5 text-blue-400 mt-0.5 flex-shrink-0" />
-                              <div><span className="text-blue-400 font-medium">{col}:</span> <span className="text-muted-foreground">Near-zero variance — consider dropping from feature set</span></div>
-                            </div>
-                          ))}
+                          {outliers.map((item: any) => {
+                            const colName = typeof item === "string" ? item : item.col;
+                            return (
+                              <div key={colName} className="flex items-start gap-2 p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[10px]">
+                                <TrendingUp className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
+                                <div><span className="text-amber-400 font-medium">{colName}:</span> <span className="text-muted-foreground">Potential outliers detected — review distribution</span></div>
+                              </div>
+                            );
+                          })}
+                          {lowVariance.map((item: any) => {
+                            const colName = typeof item === "string" ? item : item.col;
+                            return (
+                              <div key={colName} className="flex items-start gap-2 p-2 rounded bg-blue-500/10 border border-blue-500/20 text-[10px]">
+                                <AlertCircle className="w-3.5 h-3.5 text-blue-400 mt-0.5 flex-shrink-0" />
+                                <div><span className="text-blue-400 font-medium">{colName}:</span> <span className="text-muted-foreground">Near-zero variance — consider dropping from feature set</span></div>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
