@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Trash2, Database, AlertTriangle, Activity, Zap, Plus, ChevronDown, ChevronRight, Upload, Wifi, ShieldCheck, ShieldAlert, TrendingUp, BarChart2, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
+import { Trash2, Database, AlertTriangle, Activity, Zap, Plus, ChevronDown, ChevronRight, Upload, Wifi, ShieldCheck, ShieldAlert, TrendingUp, BarChart2, CheckCircle2, XCircle, AlertCircle, Sparkles, Brain, ArrowUpRight, BookOpen } from "lucide-react";
 import type { Dataset } from "@shared/schema";
 
 const EDA_TABS = ["Overview", "Univariate", "Bivariate", "Multivariate", "Time Trends", "Correlation", "Data Risks"] as const;
@@ -56,6 +56,8 @@ export default function OrionDataPage() {
   const [selectedCatCol, setSelectedCatCol] = useState<string>("region");
   const [expandedFeature, setExpandedFeature] = useState<string | null>(null);
   const [builtFeatures, setBuiltFeatures] = useState<Array<{ id: string; type: string; name: string; formula: string; status: string }>>([]);
+  const [featureSubTab, setFeatureSubTab] = useState<"model" | "suggestions" | "builder">("model");
+  const [stagedFeatures, setStagedFeatures] = useState<Set<string>>(new Set());
   const [uploadName, setUploadName] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [dbForm, setDbForm] = useState({ host: "", port: "5432", dbname: "", user: "", password: "" });
@@ -147,6 +149,33 @@ export default function OrionDataPage() {
       status: "Ready",
     }]);
   }
+
+  const MODEL_FEATURES = [
+    { name: "tenure_months", importance: 0.278, type: "numeric", description: "Months since account activation" },
+    { name: "total_spend_6m", importance: 0.221, type: "numeric", description: "Total revenue in last 6 months" },
+    { name: "outage_count_12m", importance: 0.184, type: "numeric", description: "Network outages in last 12 months" },
+    { name: "monthly_revenue", importance: 0.152, type: "numeric", description: "Current monthly recurring revenue" },
+    { name: "support_tickets_6m", importance: 0.141, type: "numeric", description: "Support calls/tickets in last 6 months" },
+    { name: "contract_type", importance: 0.118, type: "categorical", description: "Contract type: month-to-month / annual / biennial" },
+    { name: "days_since_last_call", importance: 0.098, type: "numeric", description: "Days since last inbound support interaction" },
+    { name: "num_products", importance: 0.089, type: "numeric", description: "Number of active product subscriptions" },
+    { name: "payment_history_flag", importance: 0.076, type: "binary", description: "Missed payment in last 6 months (0/1)" },
+    { name: "actual_vs_provisioned_speed", importance: 0.064, type: "numeric", description: "Ratio of actual to provisioned internet speed" },
+    { name: "fiber_exposure_pct", importance: 0.058, type: "numeric", description: "Fiber competitor coverage in customer area (%)" },
+    { name: "region", importance: 0.045, type: "categorical", description: "Customer geographic region" },
+    { name: "device_age_months", importance: 0.037, type: "numeric", description: "Age of primary customer device (months)" },
+  ];
+
+  const SUGGESTED_FEATURES = [
+    { id: "sug1", name: "revenue_trend_3m", type: "Trend Feature", formula: "trend_slope(monthly_revenue, window=3mo)", importanceGain: 0.041, reason: "Captures declining revenue trajectory — strong early churn signal before total spend degrades.", priority: "high" },
+    { id: "sug2", name: "support_escalation_flag", type: "Flag Feature", formula: "support_tickets_6m > 5 AND avg_resolution_days > 3 → 1", importanceGain: 0.038, reason: "Combines volume + slow resolution as a frustration composite. Correlation with churn: 0.61.", priority: "high" },
+    { id: "sug3", name: "tenure_x_outage_rate", type: "Interaction Feature", formula: "outage_count_12m / tenure_months", importanceGain: 0.035, reason: "Normalises outage exposure by tenure — penalises newer customers facing reliability issues early.", priority: "high" },
+    { id: "sug4", name: "spend_volatility_6m", type: "Rolling Aggregation", formula: "std_dev(monthly_revenue, window=6mo)", importanceGain: 0.031, reason: "Spending instability frequently precedes a downgrade or cancellation decision.", priority: "medium" },
+    { id: "sug5", name: "lag_2m_churn_score", type: "Lag Feature", formula: "lag(churn_probability_score, periods=2)", importanceGain: 0.028, reason: "Prior risk scores retain predictive power — autoregressive signal boosts recall on borderline cases.", priority: "medium" },
+    { id: "sug6", name: "speed_delivery_ratio", type: "Ratio Feature", formula: "actual_speed_mbps / provisioned_speed_mbps", importanceGain: 0.025, reason: "Service delivery gap directly correlates with NPS drop and churn within 60 days.", priority: "medium" },
+    { id: "sug7", name: "high_value_at_risk_flag", type: "Flag Feature", formula: "monthly_revenue > 150 AND support_tickets_6m > 3 → 1", importanceGain: 0.022, reason: "Identifies high-revenue customers with service frustration — highest business value segment to retain.", priority: "medium" },
+    { id: "sug8", name: "seasonal_outage_pattern", type: "Flag Feature", formula: "outage_count_Q4 / outage_count_12m > 0.4 → 1", importanceGain: 0.018, reason: "Seasonal outage concentration signals systemic network reliability issues in specific regions.", priority: "low" },
+  ];
 
   return (
     <OrionLayout title="Data Hub" subtitle="Dataset registry, EDA, and Feature Engineering" isLoading={edaLoading}>
@@ -1257,85 +1286,259 @@ export default function OrionDataPage() {
           );
         })()}
 
-        {/* FEATURE BUILDER */}
+        {/* FEATURE INTELLIGENCE */}
         {activeTab === "features" && (
           <div className="space-y-4">
+            {/* KPI row */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <KpiCard label="Built Features" value={builtFeatures.length} color="blue" />
-              <KpiCard label="Ready" value={builtFeatures.filter(f => f.status === "Ready").length} color="green" />
-              <KpiCard label="Feature Types" value={FEATURE_TYPES.length} />
-              <KpiCard label="Source Fields" value={numCols.length + catCols.length} />
+              <KpiCard label="Model Features" value={MODEL_FEATURES.length} color="blue" />
+              <KpiCard label="Suggested Transforms" value={SUGGESTED_FEATURES.length} color="amber" />
+              <KpiCard label="Staged for Model" value={stagedFeatures.size} color="green" />
+              <KpiCard label="Custom Built" value={builtFeatures.length} />
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="md:col-span-1 bg-card border rounded-lg p-4">
-                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Feature Type Library</h4>
-                <div className="space-y-1.5">
-                  {FEATURE_TYPES.map(type => (
-                    <div key={type} className="border rounded overflow-hidden">
-                      <div className="flex items-center justify-between px-3 py-2 hover:bg-muted/20 transition-colors">
-                        <button className="flex-1 text-left"
-                          onClick={() => setExpandedFeature(expandedFeature === type ? null : type)}
-                          data-testid={`toggle-feature-${type.toLowerCase().replace(/\s/g, "-")}`}>
-                          <div className="flex items-center gap-2 text-xs font-medium">
-                            {expandedFeature === type ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                            {type}
-                          </div>
-                        </button>
-                        <Button size="icon" variant="ghost" className="h-5 w-5 hover:bg-primary/10 hover:text-primary"
-                          onClick={() => addFeature(type)} data-testid={`button-add-feature-${type.toLowerCase().replace(/\s/g, "-")}`}>
-                          <Plus className="w-3 h-3" />
-                        </Button>
-                      </div>
-                      {expandedFeature === type && (
-                        <div className="px-3 pb-2 text-[10px] text-muted-foreground bg-muted/10 border-t">
-                          <p className="pt-2">{featureDescriptions[type]}</p>
-                          <p className="mt-1 font-mono text-primary/70">{featureFormulas[type]}</p>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="md:col-span-2 bg-card border rounded-lg overflow-hidden">
-                <div className="px-4 py-3 border-b flex items-center justify-between">
-                  <h4 className="text-xs font-semibold flex items-center gap-2"><Zap className="w-3.5 h-3.5 text-primary" />Built Features</h4>
-                  <span className="text-[10px] text-muted-foreground">{builtFeatures.length} feature{builtFeatures.length !== 1 ? "s" : ""}</span>
-                </div>
-                {builtFeatures.length === 0 ? (
-                  <div className="p-8 text-center text-muted-foreground text-xs">
-                    <Zap className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                    Click + on any feature type to build an engineered feature.
+
+            {/* Sub-tabs */}
+            <div className="flex gap-1 border-b">
+              {([
+                { id: "model", label: "Model Features", icon: Brain },
+                { id: "suggestions", label: "Suggested Transforms", icon: Sparkles },
+                { id: "builder", label: "Custom Builder", icon: Zap },
+              ] as const).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => setFeatureSubTab(id)}
+                  data-testid={`tab-feature-${id}`}
+                  className={`flex items-center gap-1.5 px-4 py-2 text-xs font-medium border-b-2 transition-colors ${
+                    featureSubTab === id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />{label}
+                  {id === "suggestions" && <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 text-[9px] font-bold">{SUGGESTED_FEATURES.length}</span>}
+                  {id === "model" && stagedFeatures.size > 0 && <span className="ml-1 px-1.5 py-0.5 rounded-full bg-green-500/15 text-green-400 text-[9px] font-bold">+{stagedFeatures.size}</span>}
+                </button>
+              ))}
+            </div>
+
+            {/* ── MODEL FEATURES sub-tab ── */}
+            {featureSubTab === "model" && (
+              <div className="space-y-4">
+                <div className="bg-card border rounded-lg overflow-hidden">
+                  <div className="px-4 py-3 border-b flex items-center justify-between">
+                    <h4 className="text-xs font-semibold flex items-center gap-2">
+                      <Brain className="w-3.5 h-3.5 text-primary" />
+                      Active Model Features — Importance Scores
+                    </h4>
+                    <span className="text-[10px] text-muted-foreground">{MODEL_FEATURES.length + stagedFeatures.size} features in model</span>
                   </div>
-                ) : (
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b bg-muted/30">
-                        {["Name", "Type", "Formula", "Status", ""].map(h => (
-                          <th key={h} className="text-left px-3 py-2 text-muted-foreground">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {builtFeatures.map(f => (
-                        <tr key={f.id} className="border-b hover:bg-muted/10" data-testid={`row-feature-${f.id}`}>
-                          <td className="px-3 py-2 font-mono text-primary text-[10px]">{f.name}</td>
-                          <td className="px-3 py-2 text-muted-foreground">{f.type}</td>
-                          <td className="px-3 py-2 font-mono text-[10px] text-amber-400">{f.formula}</td>
-                          <td className="px-3 py-2"><StatusBadge status={f.status} /></td>
-                          <td className="px-3 py-2">
+                  <div className="p-4 space-y-2.5">
+                    {MODEL_FEATURES.map((f, i) => (
+                      <div key={f.name} className="group" data-testid={`feature-row-${f.name}`}>
+                        <div className="flex items-center gap-3">
+                          <span className="text-[10px] text-muted-foreground w-4 text-right">{i + 1}</span>
+                          <span className="font-mono text-[11px] text-blue-400 w-52 truncate">{f.name}</span>
+                          <div className="flex-1 h-3 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${(f.importance / 0.278) * 100}%`,
+                                background: i === 0 ? "#FFD822" : i < 3 ? "#f59e0b" : i < 7 ? "#3b82f6" : "#6b7280",
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono text-xs w-12 text-right">{f.importance.toFixed(3)}</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded border w-16 text-center ${
+                            f.type === "numeric" ? "border-blue-500/30 text-blue-400 bg-blue-500/10" :
+                            f.type === "categorical" ? "border-violet-500/30 text-violet-400 bg-violet-500/10" :
+                            "border-amber-500/30 text-amber-400 bg-amber-500/10"
+                          }`}>{f.type}</span>
+                        </div>
+                        <div className="ml-7 text-[10px] text-muted-foreground mt-0.5">{f.description}</div>
+                      </div>
+                    ))}
+                    {/* Staged (newly added) features */}
+                    {Array.from(stagedFeatures).map(sid => {
+                      const sug = SUGGESTED_FEATURES.find(s => s.id === sid);
+                      if (!sug) return null;
+                      return (
+                        <div key={sug.id} className="rounded border border-green-500/20 bg-green-500/5 px-3 py-2">
+                          <div className="flex items-center gap-3">
+                            <span className="text-[10px] text-green-400">★</span>
+                            <span className="font-mono text-[11px] text-green-400 w-52 truncate">{sug.name}</span>
+                            <div className="flex-1 h-3 bg-muted rounded-full overflow-hidden">
+                              <div className="h-full rounded-full bg-green-500/60" style={{ width: `${(sug.importanceGain / 0.278) * 100}%` }} />
+                            </div>
+                            <span className="font-mono text-xs w-12 text-right text-green-400">+{sug.importanceGain.toFixed(3)}</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded border border-green-500/30 text-green-400 bg-green-500/10 w-16 text-center">staged</span>
                             <Button size="icon" variant="ghost" className="h-5 w-5 hover:text-red-500"
-                              onClick={() => setBuiltFeatures(prev => prev.filter(x => x.id !== f.id))}
-                              data-testid={`button-delete-feature-${f.id}`}>
+                              onClick={() => setStagedFeatures(prev => { const s = new Set(prev); s.delete(sug.id); return s; })}
+                              data-testid={`button-remove-staged-${sug.id}`}>
                               <Trash2 className="w-3 h-3" />
                             </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                          </div>
+                          <div className="ml-7 text-[10px] text-muted-foreground mt-0.5 font-mono">{sug.formula}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                {stagedFeatures.size > 0 && (
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-green-500/20 bg-green-500/5">
+                    <div className="flex items-center gap-2 text-xs">
+                      <CheckCircle2 className="w-4 h-4 text-green-400" />
+                      <span className="text-green-300">{stagedFeatures.size} new feature{stagedFeatures.size > 1 ? "s" : ""} staged — retrain the model in Experiment Lab to apply.</span>
+                    </div>
+                    <Button size="sm" className="text-xs h-7 bg-green-600 hover:bg-green-700 text-white" data-testid="button-go-to-experiments">
+                      Go to Experiment Lab →
+                    </Button>
+                  </div>
                 )}
               </div>
-            </div>
+            )}
+
+            {/* ── SUGGESTED TRANSFORMS sub-tab ── */}
+            {featureSubTab === "suggestions" && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 p-3 rounded-lg border border-amber-500/20 bg-amber-500/5">
+                  <Sparkles className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                  <p className="text-[11px] text-amber-300/90">
+                    ML Orion analysed the current model's residuals and feature correlations to suggest high-impact re-engineering opportunities.
+                    Add any to the model and retrain in Experiment Lab.
+                  </p>
+                </div>
+                {SUGGESTED_FEATURES.map(sug => {
+                  const isStaged = stagedFeatures.has(sug.id);
+                  return (
+                    <div key={sug.id} className={`bg-card border rounded-lg p-4 transition-colors ${isStaged ? "border-green-500/30 bg-green-500/5" : "border-border hover:border-border/80"}`}
+                      data-testid={`suggested-feature-${sug.id}`}>
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1.5">
+                            <span className="font-mono text-sm text-primary">{sug.name}</span>
+                            <span className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                              sug.priority === "high" ? "border-red-500/30 text-red-400 bg-red-500/10" :
+                              sug.priority === "medium" ? "border-amber-500/30 text-amber-400 bg-amber-500/10" :
+                              "border-border text-muted-foreground"
+                            }`}>{sug.priority} priority</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded border border-violet-500/30 text-violet-400 bg-violet-500/10">{sug.type}</span>
+                          </div>
+                          <div className="font-mono text-[10px] text-amber-400/80 mb-2 bg-black/20 px-2 py-1 rounded">{sug.formula}</div>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">{sug.reason}</p>
+                        </div>
+                        <div className="flex flex-col items-end gap-2 flex-shrink-0">
+                          <div className="text-right">
+                            <div className="text-[10px] text-muted-foreground">Predicted Importance Gain</div>
+                            <div className="text-lg font-bold text-green-400">+{sug.importanceGain.toFixed(3)}</div>
+                          </div>
+                          {/* Gain bar */}
+                          <div className="w-28 h-2 bg-muted rounded-full overflow-hidden">
+                            <div className="h-full rounded-full bg-green-500" style={{ width: `${(sug.importanceGain / 0.041) * 100}%` }} />
+                          </div>
+                          <Button
+                            size="sm"
+                            className={`text-xs h-7 mt-1 ${isStaged ? "bg-green-600/20 text-green-400 border border-green-500/30 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30" : "bg-primary text-primary-foreground hover:bg-primary/90"}`}
+                            onClick={() => setStagedFeatures(prev => {
+                              const s = new Set(prev);
+                              if (s.has(sug.id)) s.delete(sug.id); else s.add(sug.id);
+                              return s;
+                            })}
+                            data-testid={`button-stage-feature-${sug.id}`}
+                          >
+                            {isStaged ? <><CheckCircle2 className="w-3 h-3 mr-1" />Added to Model</> : <><ArrowUpRight className="w-3 h-3 mr-1" />Add to Model</>}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {stagedFeatures.size > 0 && (
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-green-500/20 bg-green-500/5">
+                    <div className="flex items-center gap-2 text-xs">
+                      <CheckCircle2 className="w-4 h-4 text-green-400" />
+                      <span className="text-green-300">{stagedFeatures.size} feature{stagedFeatures.size > 1 ? "s" : ""} added — go to Experiment Lab to retrain with these new features.</span>
+                    </div>
+                    <Button size="sm" className="text-xs h-7 bg-green-600 hover:bg-green-700 text-white" data-testid="button-go-to-experiments-2">
+                      Go to Experiment Lab →
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── CUSTOM BUILDER sub-tab ── */}
+            {featureSubTab === "builder" && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-1 bg-card border rounded-lg p-4">
+                  <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5" />Feature Type Library
+                  </h4>
+                  <div className="space-y-1.5">
+                    {FEATURE_TYPES.map(type => (
+                      <div key={type} className="border rounded overflow-hidden">
+                        <div className="flex items-center justify-between px-3 py-2 hover:bg-muted/20 transition-colors">
+                          <button className="flex-1 text-left"
+                            onClick={() => setExpandedFeature(expandedFeature === type ? null : type)}
+                            data-testid={`toggle-feature-${type.toLowerCase().replace(/\s/g, "-")}`}>
+                            <div className="flex items-center gap-2 text-xs font-medium">
+                              {expandedFeature === type ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                              {type}
+                            </div>
+                          </button>
+                          <Button size="icon" variant="ghost" className="h-5 w-5 hover:bg-primary/10 hover:text-primary"
+                            onClick={() => addFeature(type)} data-testid={`button-add-feature-${type.toLowerCase().replace(/\s/g, "-")}`}>
+                            <Plus className="w-3 h-3" />
+                          </Button>
+                        </div>
+                        {expandedFeature === type && (
+                          <div className="px-3 pb-2 text-[10px] text-muted-foreground bg-muted/10 border-t">
+                            <p className="pt-2">{featureDescriptions[type]}</p>
+                            <p className="mt-1 font-mono text-primary/70">{featureFormulas[type]}</p>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="md:col-span-2 bg-card border rounded-lg overflow-hidden">
+                  <div className="px-4 py-3 border-b flex items-center justify-between">
+                    <h4 className="text-xs font-semibold flex items-center gap-2"><Zap className="w-3.5 h-3.5 text-primary" />Built Features</h4>
+                    <span className="text-[10px] text-muted-foreground">{builtFeatures.length} feature{builtFeatures.length !== 1 ? "s" : ""}</span>
+                  </div>
+                  {builtFeatures.length === 0 ? (
+                    <div className="p-8 text-center text-muted-foreground text-xs">
+                      <Zap className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                      Click + on any feature type to build an engineered feature.
+                    </div>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b bg-muted/30">
+                          {["Name", "Type", "Formula", "Status", ""].map(h => (
+                            <th key={h} className="text-left px-3 py-2 text-muted-foreground">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {builtFeatures.map(f => (
+                          <tr key={f.id} className="border-b hover:bg-muted/10" data-testid={`row-feature-${f.id}`}>
+                            <td className="px-3 py-2 font-mono text-primary text-[10px]">{f.name}</td>
+                            <td className="px-3 py-2 text-muted-foreground">{f.type}</td>
+                            <td className="px-3 py-2 font-mono text-[10px] text-amber-400">{f.formula}</td>
+                            <td className="px-3 py-2"><StatusBadge status={f.status} /></td>
+                            <td className="px-3 py-2">
+                              <Button size="icon" variant="ghost" className="h-5 w-5 hover:text-red-500"
+                                onClick={() => setBuiltFeatures(prev => prev.filter(x => x.id !== f.id))}
+                                data-testid={`button-delete-feature-${f.id}`}>
+                                <Trash2 className="w-3 h-3" />
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
