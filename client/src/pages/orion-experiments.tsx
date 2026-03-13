@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { OrionLayout, KpiCard, StatusBadge } from "@/components/orion-layout";
+import { OrionLayout, KpiCard, StatusBadge, OrionNav } from "@/components/orion-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -183,6 +183,7 @@ export default function OrionExperiments() {
 
   return (
     <OrionLayout title="Experiment Lab" subtitle="Train, compare, and validate churn prediction models">
+      <div className="mb-4"><OrionNav current="/orion/experiments" /></div>
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         {/* ── LEFT: Train Panel ── */}
         <div className="lg:col-span-2 space-y-4">

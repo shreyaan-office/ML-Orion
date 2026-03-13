@@ -1,13 +1,14 @@
 import { db } from "./db";
 import { eq, desc, sql, and, count } from "drizzle-orm";
 import {
-  customers, churnEvents, datasets, mlModels, predictions, recommendations,
+  customers, churnEvents, datasets, mlModels, predictions, recommendations, auditLog,
   type InsertCustomer, type Customer,
   type InsertChurnEvent, type ChurnEvent,
   type InsertDataset, type Dataset,
   type InsertMlModel, type MlModel,
   type InsertPrediction, type Prediction,
   type InsertRecommendation, type Recommendation,
+  type InsertAuditLog, type AuditLogEntry,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -20,6 +21,7 @@ export interface IStorage {
   getDataset(id: number): Promise<Dataset | undefined>;
   createDataset(data: InsertDataset): Promise<Dataset>;
   updateDataset(id: number, data: Partial<Dataset>): Promise<Dataset>;
+  deleteDataset(id: number): Promise<void>;
   getMlModels(): Promise<MlModel[]>;
   getMlModel(id: number): Promise<MlModel | undefined>;
   createMlModel(data: InsertMlModel): Promise<MlModel>;
@@ -31,6 +33,8 @@ export interface IStorage {
   getRecommendations(customerId?: number): Promise<Recommendation[]>;
   createRecommendation(data: InsertRecommendation): Promise<Recommendation>;
   updateRecommendation(id: number, data: Partial<Recommendation>): Promise<Recommendation>;
+  getAuditLog(limit?: number): Promise<AuditLogEntry[]>;
+  createAuditLog(data: InsertAuditLog): Promise<AuditLogEntry>;
   getChurnAnalytics(): Promise<any>;
   getSegmentAnalytics(): Promise<any>;
   getCustomerCount(): Promise<number>;
@@ -83,6 +87,10 @@ export class DatabaseStorage implements IStorage {
   async updateDataset(id: number, data: Partial<Dataset>): Promise<Dataset> {
     const [dataset] = await db.update(datasets).set(data).where(eq(datasets.id, id)).returning();
     return dataset;
+  }
+
+  async deleteDataset(id: number): Promise<void> {
+    await db.delete(datasets).where(eq(datasets.id, id));
   }
 
   async getMlModels(): Promise<MlModel[]> {
@@ -140,6 +148,15 @@ export class DatabaseStorage implements IStorage {
   async updateRecommendation(id: number, data: Partial<Recommendation>): Promise<Recommendation> {
     const [rec] = await db.update(recommendations).set(data).where(eq(recommendations.id, id)).returning();
     return rec;
+  }
+
+  async getAuditLog(limit = 200): Promise<AuditLogEntry[]> {
+    return db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(limit);
+  }
+
+  async createAuditLog(data: InsertAuditLog): Promise<AuditLogEntry> {
+    const [entry] = await db.insert(auditLog).values(data).returning();
+    return entry;
   }
 
   async getCustomerCount(): Promise<number> {

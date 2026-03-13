@@ -538,11 +538,13 @@ export async function registerRoutes(
 
   app.post("/api/models/:id/deploy", async (req, res) => {
     try {
-      const model = await storage.updateMlModel(parseInt(req.params.id), {
+      const id = parseInt(req.params.id);
+      const model = await storage.updateMlModel(id, {
         isDeployed: true,
         deployedAt: new Date(),
         status: "deployed",
       });
+      await storage.createAuditLog({ action: "deploy", entityType: "model", entityId: id, entityName: model.name, detail: `${model.algorithm} deployed to production`, user: "ml-ops-user", team: "ML Ops", status: "success" });
       res.json(model);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -551,10 +553,12 @@ export async function registerRoutes(
 
   app.post("/api/models/:id/undeploy", async (req, res) => {
     try {
-      const model = await storage.updateMlModel(parseInt(req.params.id), {
+      const id = parseInt(req.params.id);
+      const model = await storage.updateMlModel(id, {
         isDeployed: false,
         status: "trained",
       });
+      await storage.createAuditLog({ action: "undeploy", entityType: "model", entityId: id, entityName: model.name, detail: `${model.algorithm} removed from production`, user: "ml-ops-user", team: "ML Ops", status: "success" });
       res.json(model);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -566,8 +570,209 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       const model = await storage.getMlModel(id);
       if (!model) return res.status(404).json({ message: "Model not found" });
+      await storage.clearPredictionsByModel(id);
       await storage.deleteMlModel(id);
+      await storage.createAuditLog({ action: "delete", entityType: "model", entityId: id, entityName: model.name, detail: `${model.algorithm} model deleted`, user: "ml-ops-user", team: "ML Ops", status: "success" });
       res.json({ success: true, deleted: id });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/models/:id/approve", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { approvedBy, approvalNotes, action } = req.body;
+      const approvalStatus = action === "reject" ? "rejected" : "approved";
+      const model = await storage.updateMlModel(id, {
+        approvalStatus,
+        approvedBy: approvedBy || "ml-ops-user",
+        approvedAt: new Date(),
+        approvalNotes: approvalNotes || null,
+      });
+      await storage.createAuditLog({ action: approvalStatus, entityType: "model", entityId: id, entityName: model.name, detail: approvalNotes || `Model ${approvalStatus} by ${approvedBy || "ml-ops-user"}`, user: approvedBy || "ml-ops-user", team: "Governance", status: "success" });
+      res.json(model);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/datasets/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const ds = await storage.getDataset(id);
+      if (!ds) return res.status(404).json({ message: "Dataset not found" });
+      await storage.deleteDataset(id);
+      await storage.createAuditLog({ action: "delete", entityType: "dataset", entityId: id, entityName: ds.name, detail: `Dataset '${ds.name}' (${ds.rowCount.toLocaleString()} rows) deleted`, user: "ml-ops-user", team: "Data Ops", status: "success" });
+      res.json({ success: true, deleted: id });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/audit-log", async (req, res) => {
+    try {
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 200;
+      const entries = await storage.getAuditLog(limit);
+      res.json(entries);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.post("/api/audit-log", async (req, res) => {
+    try {
+      const entry = await storage.createAuditLog(req.body);
+      res.json(entry);
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.get("/api/orion/eda-live", async (_req, res) => {
+    try {
+      const allCustomers = await storage.getCustomers();
+      const total = allCustomers.length;
+      if (total === 0) return res.json({ error: "No customer data" });
+
+      const churned = allCustomers.filter(c => c.isChurned).length;
+      const churnRate = total > 0 ? (churned / total * 100) : 0;
+
+      // Numeric features
+      const numericCols = ["tenureMonths", "monthlyRevenue", "creditScore", "outageCount", "ticketCount", "npsScore", "churnRiskScore", "provisionedSpeed", "actualSpeed", "lastBillAmount", "avgResolutionHours"] as const;
+      const numericStats: Record<string, any> = {};
+      for (const col of numericCols) {
+        const vals = allCustomers.map(c => (c as any)[col]).filter((v: any) => v !== null && v !== undefined && !isNaN(Number(v))).map(Number);
+        if (vals.length === 0) continue;
+        const sorted = [...vals].sort((a, b) => a - b);
+        const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+        const variance = vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length;
+        const bucketCount = 10;
+        const min = sorted[0], max = sorted[sorted.length - 1];
+        const bucketSize = (max - min) / bucketCount || 1;
+        const buckets = Array.from({ length: bucketCount }, (_, i) => ({
+          label: `${(min + i * bucketSize).toFixed(0)}`,
+          count: vals.filter(v => v >= min + i * bucketSize && v < min + (i + 1) * bucketSize).length,
+        }));
+        numericStats[col] = {
+          mean: parseFloat(mean.toFixed(2)),
+          median: parseFloat(sorted[Math.floor(sorted.length / 2)].toFixed(2)),
+          stdDev: parseFloat(Math.sqrt(variance).toFixed(2)),
+          min: sorted[0],
+          max: sorted[sorted.length - 1],
+          q1: parseFloat(sorted[Math.floor(sorted.length * 0.25)].toFixed(2)),
+          q3: parseFloat(sorted[Math.floor(sorted.length * 0.75)].toFixed(2)),
+          nullCount: total - vals.length,
+          completeness: parseFloat(((vals.length / total) * 100).toFixed(1)),
+          histogram: buckets,
+          churnMean: parseFloat((allCustomers.filter(c => c.isChurned).map(c => (c as any)[col]).filter((v: any) => v !== null && !isNaN(Number(v))).reduce((a: number, b: any) => a + Number(b), 0) / Math.max(1, churned)).toFixed(2)),
+          retainedMean: parseFloat((allCustomers.filter(c => !c.isChurned).map(c => (c as any)[col]).filter((v: any) => v !== null && !isNaN(Number(v))).reduce((a: number, b: any) => a + Number(b), 0) / Math.max(1, total - churned)).toFixed(2)),
+        };
+      }
+
+      // Categorical features
+      const catCols = ["region", "state", "serviceType", "contractStatus", "valueTier", "bundleType", "paymentHistory", "premisesType", "lifecycleStage", "churnReason"] as const;
+      const catStats: Record<string, any> = {};
+      for (const col of catCols) {
+        const freq: Record<string, number> = {};
+        const churnFreq: Record<string, number> = {};
+        for (const c of allCustomers) {
+          const val = String((c as any)[col] || "Unknown");
+          freq[val] = (freq[val] || 0) + 1;
+          if (c.isChurned) churnFreq[val] = (churnFreq[val] || 0) + 1;
+        }
+        const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([label, count]) => ({
+          label, count, churnCount: churnFreq[label] || 0, churnRate: parseFloat(((churnFreq[label] || 0) / count * 100).toFixed(1))
+        }));
+        catStats[col] = { uniqueCount: Object.keys(freq).length, top, nullCount: total - Object.values(freq).reduce((a, b) => a + b, 0) };
+      }
+
+      // Correlation matrix (top pairs)
+      const corrCols = ["tenureMonths", "monthlyRevenue", "outageCount", "ticketCount", "npsScore", "churnRiskScore", "creditScore"];
+      const corrMatrix: Array<{ col1: string; col2: string; corr: number }> = [];
+      for (let i = 0; i < corrCols.length; i++) {
+        for (let j = i + 1; j < corrCols.length; j++) {
+          const c1 = corrCols[i], c2 = corrCols[j];
+          const pairs = allCustomers.map(c => [Number((c as any)[c1]), Number((c as any)[c2])]).filter(([a, b]) => !isNaN(a) && !isNaN(b));
+          if (pairs.length < 2) continue;
+          const n = pairs.length;
+          const m1 = pairs.reduce((s, p) => s + p[0], 0) / n;
+          const m2 = pairs.reduce((s, p) => s + p[1], 0) / n;
+          const num = pairs.reduce((s, p) => s + (p[0] - m1) * (p[1] - m2), 0);
+          const d1 = Math.sqrt(pairs.reduce((s, p) => s + (p[0] - m1) ** 2, 0));
+          const d2 = Math.sqrt(pairs.reduce((s, p) => s + (p[1] - m2) ** 2, 0));
+          const corr = d1 && d2 ? parseFloat((num / (d1 * d2)).toFixed(3)) : 0;
+          corrMatrix.push({ col1: c1, col2: c2, corr });
+        }
+      }
+
+      // Time trends (churn by month approximated from tenureMonths bucketed)
+      const tenureBuckets = [0, 6, 12, 24, 36, 48, 60];
+      const timeTrends = tenureBuckets.slice(0, -1).map((b, i) => {
+        const grp = allCustomers.filter(c => c.tenureMonths >= b && c.tenureMonths < tenureBuckets[i + 1]);
+        return {
+          bucket: `${b}-${tenureBuckets[i + 1]}mo`,
+          total: grp.length,
+          churned: grp.filter(c => c.isChurned).length,
+          avgRevenue: grp.length ? parseFloat((grp.reduce((s, c) => s + c.monthlyRevenue, 0) / grp.length).toFixed(2)) : 0,
+          churnRate: grp.length ? parseFloat((grp.filter(c => c.isChurned).length / grp.length * 100).toFixed(1)) : 0,
+        };
+      });
+
+      // Data risks
+      const nullRisks = Object.entries(numericStats).map(([col, s]) => ({ col, nullCount: s.nullCount, completeness: s.completeness })).filter(r => r.nullCount > 0);
+      const duplicates = total - new Set(allCustomers.map(c => c.accountNumber)).size;
+      const classImbalance = parseFloat((churned / total * 100).toFixed(1));
+
+      // Bivariate: churnRate by risk category
+      const bivariate: Record<string, any[]> = {
+        riskCategory: ["high", "medium", "low"].map(cat => {
+          const grp = allCustomers.filter(c => c.churnRiskCategory === cat);
+          return { label: cat, count: grp.length, churnCount: grp.filter(c => c.isChurned).length, churnRate: grp.length ? parseFloat((grp.filter(c => c.isChurned).length / grp.length * 100).toFixed(1)) : 0 };
+        }),
+        valueTier: ["enterprise", "smb", "residential", "basic"].map(tier => {
+          const grp = allCustomers.filter(c => c.valueTier?.toLowerCase() === tier);
+          return { label: tier, count: grp.length, churnCount: grp.filter(c => c.isChurned).length, avgRevenue: grp.length ? parseFloat((grp.reduce((s, c) => s + c.monthlyRevenue, 0) / grp.length).toFixed(2)) : 0 };
+        }),
+      };
+
+      // Multivariate: avg churnRiskScore by valueTier + contractStatus
+      const multivariateGroups: Record<string, any> = {};
+      for (const c of allCustomers) {
+        const key = `${c.valueTier}|${c.contractStatus}`;
+        if (!multivariateGroups[key]) multivariateGroups[key] = { valueTier: c.valueTier, contractStatus: c.contractStatus, total: 0, churnSum: 0, revenueSum: 0 };
+        multivariateGroups[key].total++;
+        multivariateGroups[key].churnSum += c.isChurned ? 1 : 0;
+        multivariateGroups[key].revenueSum += c.monthlyRevenue;
+      }
+      const multivariate = Object.values(multivariateGroups).map((g: any) => ({
+        ...g,
+        churnRate: parseFloat((g.churnSum / g.total * 100).toFixed(1)),
+        avgRevenue: parseFloat((g.revenueSum / g.total).toFixed(2)),
+      })).sort((a: any, b: any) => b.churnRate - a.churnRate).slice(0, 20);
+
+      res.json({
+        overview: {
+          totalRows: total, churnedRows: churned, retainedRows: total - churned,
+          churnRate: parseFloat(churnRate.toFixed(1)),
+          features: numericCols.length + catCols.length,
+          numericFeatures: numericCols.length,
+          categoricalFeatures: catCols.length,
+        },
+        numericStats,
+        catStats,
+        correlationMatrix: corrMatrix.sort((a, b) => Math.abs(b.corr) - Math.abs(a.corr)),
+        timeTrends,
+        bivariate,
+        multivariate,
+        dataRisks: {
+          nullRisks,
+          duplicates,
+          classImbalance,
+          outliers: Object.entries(numericStats).filter(([_, s]) => s.max > s.mean + 3 * s.stdDev).map(([col]) => ({ col, issue: "Potential outliers detected" })),
+          lowVariance: Object.entries(numericStats).filter(([_, s]) => s.stdDev < 0.01).map(([col]) => ({ col, issue: "Near-zero variance" })),
+        },
+      });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -918,6 +1123,8 @@ export function registerOrionRoutes(app: Express) {
       // Store model weights for real scoring later
       await storage.updateMlModel(model.id, { modelWeights: result.modelWeights } as any);
 
+      await storage.createAuditLog({ action: "train", entityType: "model", entityId: model.id, entityName: model.name, detail: `${algorithm} trained on ${allCustomers.length} customers — AUC: ${result.auc.toFixed(4)}, Acc: ${result.accuracy.toFixed(4)}`, user: "ml-ops-user", team: "ML Ops", status: "success" });
+
       res.json({ ...model, auc: result.auc, accuracy: result.accuracy, featureImportance: result.featureImportance });
     } catch (e: any) {
       console.error("[ML train-live error]", e);
@@ -1008,6 +1215,7 @@ export function registerOrionRoutes(app: Express) {
       }
 
       console.log(`[ML] Scored ${created.length} customers`);
+      await storage.createAuditLog({ action: "score", entityType: "model", entityId: model.id, entityName: model.name, detail: `Scored ${created.length} customers — ${created.filter(p => p.riskCategory === "high").length} high, ${created.filter(p => p.riskCategory === "medium").length} medium, ${created.filter(p => p.riskCategory === "low").length} low risk`, user: "ml-ops-user", team: "ML Ops", status: "success" });
       res.json({ predicted: created.length, modelId: model.id, predictions: created });
     } catch (e: any) {
       console.error("[ML predict error]", e);
@@ -1021,6 +1229,7 @@ export function registerOrionRoutes(app: Express) {
       const allModels = await storage.getMlModels();
       const allDatasets = await storage.getDatasets();
       const allPreds = await storage.getPredictions();
+      const auditEntries = await storage.getAuditLog(100);
 
       const registry = allModels.map(m => {
         const ds = allDatasets.find(d => d.id === m.datasetId);
@@ -1033,11 +1242,16 @@ export function registerOrionRoutes(app: Express) {
           isDeployed: m.isDeployed,
           accuracy: m.accuracy,
           auc: m.auc,
+          f1Score: m.f1Score,
           datasetName: ds?.name || "Unknown",
           datasetRows: ds?.rowCount || 0,
           trainedAt: m.trainedAt,
           deployedAt: m.deployedAt,
           predictionCount: predCount,
+          approvalStatus: m.approvalStatus || "pending",
+          approvedBy: m.approvedBy,
+          approvedAt: m.approvedAt,
+          approvalNotes: m.approvalNotes,
           complianceChecks: {
             dataLineage: !!ds,
             metricsRecorded: !!(m.accuracy && m.auc),
@@ -1047,21 +1261,17 @@ export function registerOrionRoutes(app: Express) {
         };
       });
 
-      const auditLog = [
-        ...allModels.map(m => ({ type: "model_trained", entity: m.name, detail: `${m.algorithm} trained (AUC: ${m.auc?.toFixed(3)})`, timestamp: m.trainedAt, status: "success" })),
-        ...allModels.filter(m => m.isDeployed).map(m => ({ type: "model_deployed", entity: m.name, detail: `Deployed to production`, timestamp: m.deployedAt || m.trainedAt, status: "success" })),
-        ...allDatasets.map(d => ({ type: "dataset_ingested", entity: d.name, detail: `${d.rowCount.toLocaleString()} rows, ${d.columnCount} columns ingested`, timestamp: d.uploadedAt, status: "success" })),
-      ].sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()).slice(0, 50);
-
       res.json({
         registry,
-        auditLog,
+        auditLog: auditEntries,
         summary: {
           totalModels: allModels.length,
           deployed: allModels.filter(m => m.isDeployed).length,
           datasets: allDatasets.length,
           totalPredictions: allPreds.length,
           compliant: registry.filter(r => Object.values(r.complianceChecks).every(Boolean)).length,
+          approved: allModels.filter(m => m.approvalStatus === "approved").length,
+          pendingApproval: allModels.filter(m => m.approvalStatus === "pending" || !m.approvalStatus).length,
         },
       });
     } catch (e: any) {

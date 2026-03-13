@@ -1,441 +1,612 @@
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { OrionLayout, KpiCard, StatusBadge } from "@/components/orion-layout";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
-import { Upload, Database, Wifi, CheckCircle2, AlertTriangle, ChevronRight } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { OrionLayout, KpiCard, StatusBadge, OrionNav } from "@/components/orion-layout";
+import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { Trash2, Database, AlertTriangle, Activity, Zap, Plus, ChevronDown, ChevronRight } from "lucide-react";
+import type { Dataset } from "@shared/schema";
 
-type Dataset = {
-  id: number; name: string; fileName: string; rowCount: number; columnCount: number;
-  status: string; uploadedAt: string; qualityReport: any; edaReport: any; featureReport: any; columns: any[];
-};
+const EDA_TABS = ["Overview", "Univariate", "Bivariate", "Multivariate", "Time Trends", "Correlation", "Data Risks"] as const;
+type EdaTab = typeof EDA_TABS[number];
 
-const COLORS = ["#3b82f6", "#8b5cf6", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#ec4899"];
+const FEATURE_TYPES = ["Rolling Aggregation", "Lag Feature", "Trend Feature", "Ratio Feature", "Flag Feature", "Segment Tag", "Interaction Feature"] as const;
 
-const STATUS_STEPS: Record<string, number> = {
-  uploaded: 1, quality_checked: 2, eda_complete: 3, features_selected: 4,
-};
+function HistogramBar({ label, count, max, churnCount }: { label: string; count: number; max: number; churnCount?: number }) {
+  const pct = max > 0 ? (count / max) * 100 : 0;
+  const churnPct = count > 0 && churnCount !== undefined ? (churnCount / count) * 100 : 0;
+  return (
+    <div className="flex items-center gap-2 text-[10px]">
+      <span className="w-20 text-right text-muted-foreground truncate">{label}</span>
+      <div className="flex-1 h-4 bg-muted rounded overflow-hidden relative">
+        <div className="h-full bg-primary/40 rounded" style={{ width: `${pct}%` }} />
+        {churnCount !== undefined && (
+          <div className="absolute top-0 left-0 h-full bg-red-500/50 rounded" style={{ width: `${pct * churnPct / 100}%` }} />
+        )}
+      </div>
+      <span className="w-10 text-muted-foreground">{count}</span>
+    </div>
+  );
+}
 
-export default function OrionData() {
+function StatRow({ label, value }: { label: string; value: any }) {
+  return (
+    <div className="flex justify-between text-xs py-0.5 border-b border-border/30">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-mono font-medium">{value}</span>
+    </div>
+  );
+}
+
+export default function OrionDataPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [analysisTab, setAnalysisTab] = useState("quality");
-  const [dbForm, setDbForm] = useState({ host: "", port: "5432", dbname: "", user: "", password: "" });
-  const [uploadName, setUploadName] = useState("");
-  const [dragOver, setDragOver] = useState(false);
+  const [activeTab, setActiveTab] = useState<"registry" | "eda" | "features">("registry");
+  const [edaTab, setEdaTab] = useState<EdaTab>("Overview");
+  const [deleteTarget, setDeleteTarget] = useState<Dataset | null>(null);
+  const [selectedNumCol, setSelectedNumCol] = useState<string>("tenureMonths");
+  const [selectedCatCol, setSelectedCatCol] = useState<string>("region");
+  const [expandedFeature, setExpandedFeature] = useState<string | null>(null);
+  const [builtFeatures, setBuiltFeatures] = useState<Array<{ id: string; type: string; name: string; formula: string; status: string }>>([]);
 
-  const { data: datasets = [], isLoading } = useQuery<Dataset[]>({ queryKey: ["/api/datasets"] });
-  const selected = datasets.find(d => d.id === selectedId) || datasets[0] || null;
+  const { data: datasets = [] } = useQuery<Dataset[]>({ queryKey: ["/api/datasets"] });
+  const { data: eda, isLoading: edaLoading } = useQuery<any>({
+    queryKey: ["/api/orion/eda-live"],
+    staleTime: 60000,
+  });
 
-  const uploadMut = useMutation({
-    mutationFn: async (file: File) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("name", uploadName || file.name.replace(".csv", ""));
-      const r = await fetch("/api/datasets/upload", { method: "POST", body: fd });
-      if (!r.ok) throw new Error(await r.text());
-      return r.json();
-    },
-    onSuccess: (d) => {
+  const deleteMut = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/datasets/${id}`),
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/datasets"] });
-      setSelectedId(d.id);
-      toast({ title: "Dataset uploaded", description: `${d.rowCount.toLocaleString()} rows ingested` });
+      toast({ title: "Dataset deleted" });
+      setDeleteTarget(null);
     },
-    onError: (e: any) => toast({ title: "Upload failed", description: e.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Delete failed", description: e.message, variant: "destructive" }),
   });
 
-  const qualityMut = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/datasets/${id}/quality-check`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["/api/datasets"] }); toast({ title: "Quality check complete" }); },
-  });
-  const edaMut = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/datasets/${id}/eda`, { targetColumn: "is_churned" }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["/api/datasets"] }); setAnalysisTab("eda"); toast({ title: "EDA complete" }); },
-  });
-  const featureMut = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/datasets/${id}/feature-selection`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["/api/datasets"] }); setAnalysisTab("features"); toast({ title: "Feature selection complete" }); },
-  });
+  const numCols = eda?.numericStats ? Object.keys(eda.numericStats) : [];
+  const catCols = eda?.catStats ? Object.keys(eda.catStats) : [];
+  const selectedNum = eda?.numericStats?.[selectedNumCol];
+  const selectedCat = eda?.catStats?.[selectedCatCol];
 
-  const handleFileDrop = (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const file = files[0];
-    if (!file.name.endsWith(".csv")) { toast({ title: "CSV files only", variant: "destructive" }); return; }
-    uploadMut.mutate(file);
+  const featureDescriptions: Record<string, string> = {
+    "Rolling Aggregation": "Compute avg/sum/min/max over a time window (e.g. 3-month rolling avg revenue).",
+    "Lag Feature": "Shift a metric backward N periods to capture temporal patterns.",
+    "Trend Feature": "Calculate slope/direction of change over a window.",
+    "Ratio Feature": "Divide two numeric columns to create a relative measure.",
+    "Flag Feature": "Convert a numeric threshold to a binary 0/1 indicator.",
+    "Segment Tag": "Assign customers to named segments based on a rule.",
+    "Interaction Feature": "Multiply or combine two features to capture joint effects.",
   };
 
-  const stepNum = selected ? (STATUS_STEPS[selected.status] || 0) : 0;
+  const featureFormulas: Record<string, string> = {
+    "Rolling Aggregation": "avg(monthly_revenue, window=3mo)",
+    "Lag Feature": "lag(outage_count, periods=1)",
+    "Trend Feature": "trend_slope(ticket_count, window=6mo)",
+    "Ratio Feature": "actual_speed / provisioned_speed",
+    "Flag Feature": "outage_count > 3 → binary",
+    "Segment Tag": "tenure_months < 6 → 'new_customer'",
+    "Interaction Feature": "tenure_months × monthly_revenue",
+  };
 
-  const qualityReport = selected?.qualityReport as any;
-  const edaReport = selected?.edaReport as any;
-  const featureReport = selected?.featureReport as any;
-
-  const corrData = (edaReport?.correlations || []).slice(0, 10).map((c: any) => ({
-    feature: c.feature, value: parseFloat((Math.abs(c.correlation) * 100).toFixed(1)),
-    correlation: c.correlation,
-  }));
-
-  const featureData = (featureReport?.featureScores || []).slice(0, 12).map((f: any) => ({
-    feature: f.feature, importance: parseFloat(f.normalizedScore.toFixed(1)), selected: f.selected,
-  }));
+  function addFeature(type: string) {
+    const id = Date.now().toString();
+    setBuiltFeatures(prev => [...prev, {
+      id, type,
+      name: `${type.toLowerCase().replace(/\s/g, "_")}_${prev.length + 1}`,
+      formula: featureFormulas[type] || "custom_formula()",
+      status: "Ready",
+    }]);
+  }
 
   return (
-    <OrionLayout title="Data Hub" subtitle="Ingest, profile, and prepare datasets for model training" isLoading={isLoading}>
-      <Tabs defaultValue="ingest">
-        <TabsList className="mb-4">
-          <TabsTrigger value="ingest" data-testid="tab-ingest">Ingest</TabsTrigger>
-          <TabsTrigger value="registry" data-testid="tab-registry">Dataset Registry</TabsTrigger>
-          <TabsTrigger value="analysis" data-testid="tab-analysis">Quality & Analysis</TabsTrigger>
-        </TabsList>
+    <OrionLayout title="Data Hub" subtitle="Dataset registry, EDA, and Feature Engineering" isLoading={edaLoading}>
+      <div className="space-y-4">
+        <OrionNav current="/orion/data" />
 
-        {/* ── INGEST ── */}
-        <TabsContent value="ingest">
-          <Tabs defaultValue="file">
-            <TabsList className="mb-4">
-              <TabsTrigger value="file" data-testid="tab-file-upload"><Upload className="w-3 h-3 mr-1" />File Upload</TabsTrigger>
-              <TabsTrigger value="db" data-testid="tab-db-connect"><Database className="w-3 h-3 mr-1" />Database Connect</TabsTrigger>
-              <TabsTrigger value="live" data-testid="tab-live-feed"><Wifi className="w-3 h-3 mr-1" />Live Feed</TabsTrigger>
-            </TabsList>
+        <div className="flex gap-1 border-b">
+          {(["registry", "eda", "features"] as const).map(t => (
+            <button
+              key={t}
+              onClick={() => setActiveTab(t)}
+              data-testid={`tab-${t}`}
+              className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${
+                activeTab === t ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t === "eda" ? "EDA (Live DB)" : t === "features" ? "Feature Builder" : "Dataset Registry"}
+            </button>
+          ))}
+        </div>
 
-            <TabsContent value="file">
-              <div className="max-w-xl">
-                <div className="mb-3">
-                  <Label htmlFor="dataset-name">Dataset Name (optional)</Label>
-                  <Input id="dataset-name" className="mt-1" placeholder="e.g. Copper Churn Q1 2026" value={uploadName} onChange={e => setUploadName(e.target.value)} data-testid="input-dataset-name" />
-                </div>
-                <div
-                  className={`border-2 border-dashed rounded-lg p-10 text-center transition-colors cursor-pointer ${dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"}`}
-                  onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={e => { e.preventDefault(); setDragOver(false); handleFileDrop(e.dataTransfer.files); }}
-                  onClick={() => fileRef.current?.click()}
-                  data-testid="dropzone-upload"
-                >
-                  <Upload className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
-                  <p className="text-sm font-medium">Drop CSV file here or click to browse</p>
-                  <p className="text-xs text-muted-foreground mt-1">Supports CSV up to 50MB. Must include target column (is_churned).</p>
-                  <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={e => handleFileDrop(e.target.files)} data-testid="input-file" />
-                </div>
-                {uploadMut.isPending && (
-                  <div className="mt-3 text-sm text-muted-foreground animate-pulse text-center">Parsing and ingesting data…</div>
-                )}
+        {/* DATASET REGISTRY */}
+        {activeTab === "registry" && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <KpiCard label="Total Datasets" value={datasets.length} color="blue" />
+              <KpiCard label="Total Rows" value={(datasets.reduce((s, d) => s + d.rowCount, 0)).toLocaleString()} />
+              <KpiCard label="Processed" value={datasets.filter(d => d.status !== "uploaded").length} color="green" />
+              <KpiCard label="Avg Columns" value={datasets.length ? Math.round(datasets.reduce((s, d) => s + d.columnCount, 0) / datasets.length) : 0} />
+            </div>
+            <div className="bg-card border rounded-lg overflow-hidden">
+              <div className="px-4 py-3 border-b flex items-center justify-between">
+                <h3 className="text-sm font-semibold flex items-center gap-2"><Database className="w-4 h-4 text-primary" />Dataset Registry</h3>
               </div>
-            </TabsContent>
-
-            <TabsContent value="db">
-              <div className="max-w-xl border rounded-lg p-5 bg-card space-y-3">
-                <h3 className="text-sm font-semibold flex items-center gap-2"><Database className="w-4 h-4" />Database Connection</h3>
-                <p className="text-xs text-muted-foreground">Connect to an external PostgreSQL, MySQL, or Snowflake database to pull training data.</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><Label className="text-xs">Host</Label><Input className="mt-1 h-8 text-xs" placeholder="db.example.com" value={dbForm.host} onChange={e => setDbForm(p => ({ ...p, host: e.target.value }))} data-testid="input-db-host" /></div>
-                  <div><Label className="text-xs">Port</Label><Input className="mt-1 h-8 text-xs" value={dbForm.port} onChange={e => setDbForm(p => ({ ...p, port: e.target.value }))} data-testid="input-db-port" /></div>
-                  <div><Label className="text-xs">Database</Label><Input className="mt-1 h-8 text-xs" placeholder="churn_db" value={dbForm.dbname} onChange={e => setDbForm(p => ({ ...p, dbname: e.target.value }))} data-testid="input-db-name" /></div>
-                  <div><Label className="text-xs">Username</Label><Input className="mt-1 h-8 text-xs" value={dbForm.user} onChange={e => setDbForm(p => ({ ...p, user: e.target.value }))} data-testid="input-db-user" /></div>
-                  <div className="col-span-2"><Label className="text-xs">Password</Label><Input type="password" className="mt-1 h-8 text-xs" value={dbForm.password} onChange={e => setDbForm(p => ({ ...p, password: e.target.value }))} data-testid="input-db-password" /></div>
-                </div>
-                <div className="flex gap-2 pt-1">
-                  <Button size="sm" variant="outline" className="text-xs" data-testid="button-test-connection">Test Connection</Button>
-                  <Button size="sm" className="text-xs" disabled={!dbForm.host || !dbForm.dbname} data-testid="button-import-db">Import Schema</Button>
-                </div>
-                <p className="text-xs text-muted-foreground">Note: For live Orion DB training, use the Experiment Lab's "Live Customer DB" option which connects directly to the platform database.</p>
-              </div>
-            </TabsContent>
-
-            <TabsContent value="live">
-              <div className="max-w-xl border rounded-lg p-5 bg-card space-y-3">
-                <h3 className="text-sm font-semibold flex items-center gap-2"><Wifi className="w-4 h-4" />Live Data Feed</h3>
-                <p className="text-xs text-muted-foreground">Configure a streaming connection for continuous model retraining on fresh data.</p>
-                <div className="space-y-3">
-                  <div>
-                    <Label className="text-xs">Feed Type</Label>
-                    <Select defaultValue="kafka">
-                      <SelectTrigger className="mt-1 h-8 text-xs" data-testid="select-feed-type"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="kafka">Apache Kafka</SelectItem>
-                        <SelectItem value="rest">REST Webhook</SelectItem>
-                        <SelectItem value="ws">WebSocket</SelectItem>
-                        <SelectItem value="kinesis">AWS Kinesis</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div><Label className="text-xs">Endpoint / Broker URL</Label><Input className="mt-1 h-8 text-xs" placeholder="kafka://broker:9092/churn-events" data-testid="input-feed-url" /></div>
-                  <div><Label className="text-xs">Topic / Path</Label><Input className="mt-1 h-8 text-xs" placeholder="churn-events" data-testid="input-feed-topic" /></div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                    <span className="text-xs text-muted-foreground">Not connected — configure connection above</span>
-                  </div>
-                  <Button size="sm" className="text-xs" data-testid="button-connect-feed">Connect Feed</Button>
-                </div>
-              </div>
-            </TabsContent>
-          </Tabs>
-        </TabsContent>
-
-        {/* ── REGISTRY ── */}
-        <TabsContent value="registry">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-            <KpiCard label="Total Datasets" value={datasets.length} />
-            <KpiCard label="Ready for Training" value={datasets.filter(d => d.status === "features_selected").length} />
-            <KpiCard label="Total Rows" value={datasets.reduce((s, d) => s + d.rowCount, 0).toLocaleString()} />
-            <KpiCard label="Quality Checked" value={datasets.filter(d => d.qualityReport).length} />
-          </div>
-          <div className="border rounded-lg bg-card overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-muted/50">
-                <tr>{["Name", "File", "Rows", "Columns", "Status", "Quality Score", "Uploaded", "Action"].map(h => (
-                  <th key={h} className="text-left p-3 font-medium text-muted-foreground">{h}</th>
-                ))}</tr>
-              </thead>
-              <tbody>
-                {datasets.length === 0 && (
-                  <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No datasets yet. Upload a CSV in the Ingest tab.</td></tr>
-                )}
-                {datasets.map(d => (
-                  <tr key={d.id} className="border-t hover:bg-muted/30 transition-colors cursor-pointer" onClick={() => setSelectedId(d.id)} data-testid={`row-dataset-${d.id}`}>
-                    <td className="p-3 font-medium">{d.name}</td>
-                    <td className="p-3 text-muted-foreground">{d.fileName}</td>
-                    <td className="p-3">{d.rowCount.toLocaleString()}</td>
-                    <td className="p-3">{d.columnCount}</td>
-                    <td className="p-3"><StatusBadge status={d.status.replace("_", " ")} /></td>
-                    <td className="p-3">{d.qualityReport ? <span className={`font-semibold ${(d.qualityReport as any).overallScore >= 80 ? "text-green-600" : "text-amber-600"}`}>{(d.qualityReport as any).overallScore}/100</span> : <span className="text-muted-foreground">—</span>}</td>
-                    <td className="p-3 text-muted-foreground">{new Date(d.uploadedAt).toLocaleDateString()}</td>
-                    <td className="p-3"><Button size="sm" variant="outline" className="h-6 text-xs" onClick={e => { e.stopPropagation(); setSelectedId(d.id); }}>Analyze <ChevronRight className="w-3 h-3 ml-1" /></Button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </TabsContent>
-
-        {/* ── ANALYSIS ── */}
-        <TabsContent value="analysis">
-          {datasets.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-10">Upload a dataset first.</p>
-          ) : (
-            <div>
-              <div className="flex items-center gap-3 mb-4">
-                <Label className="text-xs font-medium whitespace-nowrap">Dataset:</Label>
-                <Select value={String(selected?.id || "")} onValueChange={v => setSelectedId(Number(v))}>
-                  <SelectTrigger className="h-8 text-xs w-72" data-testid="select-dataset">
-                    <SelectValue placeholder="Select dataset" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {datasets.map(d => <SelectItem key={d.id} value={String(d.id)}>{d.name} ({d.rowCount.toLocaleString()} rows)</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                {selected && (
-                  <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                    {[{ label: "Uploaded", done: stepNum >= 1 }, { label: "Quality", done: stepNum >= 2 }, { label: "EDA", done: stepNum >= 3 }, { label: "Features", done: stepNum >= 4 }].map((s, i) => (
-                      <span key={s.label} className="flex items-center gap-1">
-                        {i > 0 && <ChevronRight className="w-3 h-3" />}
-                        <span className={s.done ? "text-green-600 font-medium" : "text-muted-foreground"}>
-                          {s.done && <CheckCircle2 className="w-3 h-3 inline mr-0.5" />}{s.label}
-                        </span>
-                      </span>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b bg-muted/30">
+                      {["Name", "File", "Rows", "Cols", "Status", "Uploaded", ""].map(h => (
+                        <th key={h} className="text-left px-3 py-2 text-muted-foreground font-medium">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {datasets.length === 0 && (
+                      <tr><td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">No datasets yet. Train a live model to auto-create one.</td></tr>
+                    )}
+                    {datasets.map(ds => (
+                      <tr key={ds.id} className="border-b hover:bg-muted/10" data-testid={`row-dataset-${ds.id}`}>
+                        <td className="px-3 py-2 font-medium">{ds.name}</td>
+                        <td className="px-3 py-2 text-muted-foreground font-mono text-[10px]">{ds.fileName}</td>
+                        <td className="px-3 py-2 font-mono">{ds.rowCount.toLocaleString()}</td>
+                        <td className="px-3 py-2 font-mono">{ds.columnCount}</td>
+                        <td className="px-3 py-2"><StatusBadge status={ds.status} /></td>
+                        <td className="px-3 py-2 text-muted-foreground">{ds.uploadedAt ? new Date(ds.uploadedAt).toLocaleDateString() : "—"}</td>
+                        <td className="px-3 py-2">
+                          <Button size="icon" variant="ghost" className="h-6 w-6 hover:bg-red-500/10 hover:text-red-500"
+                            onClick={() => setDeleteTarget(ds)} data-testid={`button-delete-dataset-${ds.id}`}>
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </td>
+                      </tr>
                     ))}
-                  </div>
-                )}
+                  </tbody>
+                </table>
               </div>
-
-              {selected && (
-                <Tabs value={analysisTab} onValueChange={setAnalysisTab}>
-                  <TabsList className="mb-4">
-                    <TabsTrigger value="quality">Quality Check</TabsTrigger>
-                    <TabsTrigger value="eda">Exploratory Analysis</TabsTrigger>
-                    <TabsTrigger value="features">Feature Selection</TabsTrigger>
-                    <TabsTrigger value="preview">Data Preview</TabsTrigger>
-                  </TabsList>
-
-                  <TabsContent value="quality">
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-                      <KpiCard label="Rows" value={selected.rowCount.toLocaleString()} />
-                      <KpiCard label="Columns" value={selected.columnCount} />
-                      <KpiCard label="Quality Score" value={qualityReport ? `${qualityReport.overallScore}/100` : "Run check"} />
-                      <KpiCard label="Issues Found" value={qualityReport ? qualityReport.totalIssues : "—"} />
-                    </div>
-                    {!qualityReport ? (
-                      <div className="text-center py-8">
-                        <p className="text-sm text-muted-foreground mb-4">Run quality analysis to detect missing values, outliers, and data issues.</p>
-                        <Button onClick={() => qualityMut.mutate(selected.id)} disabled={qualityMut.isPending} data-testid="button-run-quality">
-                          {qualityMut.isPending ? "Analyzing…" : "Run Quality Check"}
-                        </Button>
+            </div>
+            {datasets.filter(ds => ds.featureReport).map(ds => (
+              <div key={ds.id} className="bg-card border rounded-lg p-4">
+                <h4 className="text-xs font-semibold mb-3 text-muted-foreground uppercase">Feature Report — {ds.name}</h4>
+                <div className="flex gap-4 text-xs mb-3">
+                  <span>Total: <strong>{(ds.featureReport as any)?.totalFeatures}</strong></span>
+                  <span>Selected: <strong className="text-primary">{(ds.featureReport as any)?.selectedFeatures}</strong></span>
+                </div>
+                <div className="space-y-1">
+                  {((ds.featureReport as any)?.featureScores || []).slice(0, 12).map((f: any) => (
+                    <div key={f.feature} className="flex items-center gap-2 text-[10px]">
+                      <span className="w-40 truncate text-muted-foreground">{f.feature}</span>
+                      <div className="flex-1 h-2.5 bg-muted rounded overflow-hidden">
+                        <div className={`h-full rounded ${f.selected ? "bg-primary" : "bg-muted-foreground/30"}`}
+                          style={{ width: `${Math.min(f.normalizedScore, 100)}%` }} />
                       </div>
-                    ) : (
-                      <>
-                        <div className="flex gap-2 mb-4">
-                          {[{ label: "High", count: qualityReport.highSeverity, cls: "bg-red-100 text-red-700" }, { label: "Medium", count: qualityReport.mediumSeverity, cls: "bg-amber-100 text-amber-700" }, { label: "Low", count: qualityReport.lowSeverity, cls: "bg-blue-100 text-blue-700" }].map(s => (
-                            <Badge key={s.label} className={s.cls}>{s.label}: {s.count}</Badge>
+                      <span className="w-10 font-mono">{f.normalizedScore?.toFixed(1)}</span>
+                      <span className={`text-[9px] ${f.selected ? "text-emerald-500" : "text-muted-foreground"}`}>{f.selected ? "✓" : "—"}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* EDA */}
+        {activeTab === "eda" && (
+          <div className="space-y-4">
+            <div className="flex gap-1 flex-wrap">
+              {EDA_TABS.map(t => (
+                <button key={t} onClick={() => setEdaTab(t)} data-testid={`tab-eda-${t.toLowerCase().replace(/\s+/g, "-")}`}
+                  className={`px-3 py-1.5 text-[11px] rounded font-medium transition-colors ${edaTab === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}>
+                  {t}
+                </button>
+              ))}
+            </div>
+            {edaLoading && <div className="text-center py-12 text-muted-foreground text-sm">Analyzing live customer database…</div>}
+            {!edaLoading && eda && (
+              <>
+                {edaTab === "Overview" && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <KpiCard label="Total Customers" value={eda.overview.totalRows.toLocaleString()} color="blue" />
+                      <KpiCard label="Churned" value={eda.overview.churnedRows.toLocaleString()} color="red" sub={`${eda.overview.churnRate}% churn rate`} />
+                      <KpiCard label="Retained" value={eda.overview.retainedRows.toLocaleString()} color="green" />
+                      <KpiCard label="Features" value={eda.overview.features} sub={`${eda.overview.numericFeatures} numeric · ${eda.overview.categoricalFeatures} categorical`} />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-4 uppercase tracking-wider text-muted-foreground">Class Balance</h4>
+                        <div className="flex items-end gap-6 h-28 justify-center">
+                          {[
+                            { label: "Retained", value: eda.overview.retainedRows, color: "bg-emerald-500", total: eda.overview.totalRows },
+                            { label: "Churned", value: eda.overview.churnedRows, color: "bg-red-500", total: eda.overview.totalRows },
+                          ].map(b => {
+                            const pct = b.total > 0 ? b.value / b.total : 0;
+                            return (
+                              <div key={b.label} className="flex flex-col items-center gap-1 w-20">
+                                <span className="text-[10px] font-mono font-bold">{(pct * 100).toFixed(1)}%</span>
+                                <div className="w-full rounded overflow-hidden" style={{ height: `${Math.max(8, pct * 80)}px` }}>
+                                  <div className={`w-full h-full ${b.color} opacity-80`} />
+                                </div>
+                                <span className="text-[10px] text-muted-foreground">{b.label}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 uppercase tracking-wider text-muted-foreground">Completeness by Field</h4>
+                        <div className="space-y-2">
+                          {Object.entries(eda.numericStats || {}).slice(0, 7).map(([col, s]: [string, any]) => (
+                            <div key={col} className="flex items-center gap-2 text-xs">
+                              <span className="w-32 text-muted-foreground truncate">{col}</span>
+                              <div className="flex-1 h-2 bg-muted rounded overflow-hidden">
+                                <div className="h-full bg-emerald-500 rounded" style={{ width: `${s.completeness}%` }} />
+                              </div>
+                              <span className="font-mono text-[10px] w-10 text-right">{s.completeness}%</span>
+                            </div>
                           ))}
                         </div>
-                        {qualityReport.qualityIssues?.length > 0 ? (
-                          <div className="border rounded-lg overflow-x-auto">
-                            <table className="w-full text-xs">
-                              <thead className="bg-muted/50"><tr>{["Column", "Issue", "Severity", "Recommendation"].map(h => <th key={h} className="text-left p-3 font-medium text-muted-foreground">{h}</th>)}</tr></thead>
-                              <tbody>
-                                {qualityReport.qualityIssues.map((issue: any, i: number) => (
-                                  <tr key={i} className="border-t">
-                                    <td className="p-3 font-mono">{issue.column}</td>
-                                    <td className="p-3">{issue.description}</td>
-                                    <td className="p-3"><Badge className={issue.severity === "high" ? "bg-red-100 text-red-700" : issue.severity === "medium" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"}>{issue.severity}</Badge></td>
-                                    <td className="p-3 text-muted-foreground">{issue.recommendation}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2 text-green-600 text-sm"><CheckCircle2 className="w-4 h-4" /> No quality issues detected — data looks good!</div>
-                        )}
-                        <div className="flex gap-2 mt-4">
-                          <Button size="sm" onClick={() => edaMut.mutate(selected.id)} disabled={edaMut.isPending} data-testid="button-run-eda">
-                            {edaMut.isPending ? "Running EDA…" : "Proceed to EDA →"}
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => qualityMut.mutate(selected.id)} disabled={qualityMut.isPending}>Re-run</Button>
-                        </div>
-                      </>
-                    )}
-                  </TabsContent>
-
-                  <TabsContent value="eda">
-                    {!edaReport ? (
-                      <div className="text-center py-8">
-                        <p className="text-sm text-muted-foreground mb-4">Run quality check first, then proceed to EDA.</p>
-                        <Button onClick={() => edaMut.mutate(selected.id)} disabled={edaMut.isPending || !qualityReport} data-testid="button-run-eda-direct">
-                          {edaMut.isPending ? "Running EDA…" : qualityReport ? "Run Exploratory Analysis" : "Run Quality Check First"}
-                        </Button>
                       </div>
-                    ) : (
-                      <>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-                          <KpiCard label="Target Column" value={edaReport.targetColumn} />
-                          <KpiCard label="Numeric Features" value={edaReport.numericFeatures} />
-                          <KpiCard label="Categorical Features" value={edaReport.categoricalFeatures} />
-                          <KpiCard label="Top Correlations" value={edaReport.correlations?.length || 0} />
-                        </div>
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-                          <div className="border rounded-lg p-4 bg-card">
-                            <h3 className="text-sm font-semibold mb-3">Feature Correlations with Target</h3>
-                            <ResponsiveContainer width="100%" height={220}>
-                              <BarChart data={corrData} layout="vertical" margin={{ left: 80 }}>
-                                <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 10 }} unit="%" />
-                                <YAxis type="category" dataKey="feature" tick={{ fontSize: 10 }} width={80} />
-                                <Tooltip formatter={(v: any) => `${v}%`} />
-                                <Bar dataKey="value" name="Correlation %" radius={[0, 2, 2, 0]}>
-                                  {corrData.map((c: any, i: number) => <Cell key={i} fill={c.correlation > 0 ? "#3b82f6" : "#ef4444"} />)}
-                                </Bar>
-                              </BarChart>
-                            </ResponsiveContainer>
-                          </div>
-                          <div className="border rounded-lg p-4 bg-card">
-                            <h3 className="text-sm font-semibold mb-3">Key Insights</h3>
-                            <ul className="space-y-2">
-                              {(edaReport.insights || []).map((insight: string, i: number) => (
-                                <li key={i} className="flex items-start gap-2 text-xs">
-                                  <span className="text-blue-500 mt-0.5">•</span>
-                                  <span className="text-muted-foreground">{insight}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        </div>
-                        <Button size="sm" onClick={() => featureMut.mutate(selected.id)} disabled={featureMut.isPending} data-testid="button-run-features">
-                          {featureMut.isPending ? "Selecting features…" : "Proceed to Feature Selection →"}
-                        </Button>
-                      </>
-                    )}
-                  </TabsContent>
-
-                  <TabsContent value="features">
-                    {!featureReport ? (
-                      <div className="text-center py-8">
-                        <p className="text-sm text-muted-foreground mb-4">Run EDA first, then select features for training.</p>
-                        <Button onClick={() => featureMut.mutate(selected.id)} disabled={featureMut.isPending || !edaReport} data-testid="button-run-features-direct">
-                          {featureMut.isPending ? "Selecting…" : edaReport ? "Run Feature Selection" : "Run EDA First"}
-                        </Button>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-                          <KpiCard label="Total Features" value={featureReport.totalFeatures} />
-                          <KpiCard label="Selected" value={featureReport.selectedFeatures} />
-                          <KpiCard label="Excluded" value={featureReport.totalFeatures - featureReport.selectedFeatures} />
-                          <KpiCard label="Ready to Train" value="Yes" />
-                        </div>
-                        <div className="border rounded-lg p-4 bg-card mb-4">
-                          <h3 className="text-sm font-semibold mb-3">Feature Importance Scores</h3>
-                          <ResponsiveContainer width="100%" height={250}>
-                            <BarChart data={featureData} layout="vertical" margin={{ left: 110 }}>
-                              <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 10 }} unit="" />
-                              <YAxis type="category" dataKey="feature" tick={{ fontSize: 10 }} width={110} />
-                              <Tooltip />
-                              <Bar dataKey="importance" name="Importance Score" radius={[0, 2, 2, 0]}>
-                                {featureData.map((f: any, i: number) => <Cell key={i} fill={f.selected ? COLORS[i % COLORS.length] : "#9ca3af"} />)}
-                              </Bar>
-                            </BarChart>
-                          </ResponsiveContainer>
-                        </div>
-                        <div className="border rounded-lg overflow-x-auto">
-                          <table className="w-full text-xs">
-                            <thead className="bg-muted/50"><tr>{["Feature", "Type", "Score", "Selected", "Reason"].map(h => <th key={h} className="text-left p-3 font-medium text-muted-foreground">{h}</th>)}</tr></thead>
-                            <tbody>
-                              {(featureReport.featureScores || []).map((f: any, i: number) => (
-                                <tr key={i} className="border-t">
-                                  <td className="p-3 font-mono">{f.feature}</td>
-                                  <td className="p-3 text-muted-foreground">{f.type}</td>
-                                  <td className="p-3 font-semibold">{f.normalizedScore?.toFixed(1)}</td>
-                                  <td className="p-3">{f.selected ? <Badge className="bg-green-100 text-green-700">Selected</Badge> : <Badge variant="outline">Excluded</Badge>}</td>
-                                  <td className="p-3 text-muted-foreground">{f.reason}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-3 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-green-500" />
-                          Dataset is ready for training. Go to the Experiment Lab to train a model.
-                        </p>
-                      </>
-                    )}
-                  </TabsContent>
-
-                  <TabsContent value="preview">
-                    <div className="border rounded-lg overflow-x-auto">
-                      {(() => {
-                        const cols = (selected.columns as any[] || []);
-                        const preview = (selected as any).dataPreview?.preview || [];
-                        return (
-                          <table className="w-full text-xs">
-                            <thead className="bg-muted/50"><tr>{cols.map((c: any) => <th key={c.name} className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">{c.name}</th>)}</tr></thead>
-                            <tbody>
-                              {preview.length === 0 ? (
-                                <tr><td colSpan={cols.length} className="p-4 text-center text-muted-foreground">Preview not available for this dataset type.</td></tr>
-                              ) : preview.slice(0, 10).map((row: any, i: number) => (
-                                <tr key={i} className="border-t hover:bg-muted/20">
-                                  {cols.map((c: any) => <td key={c.name} className="p-2 whitespace-nowrap">{String(row[c.name] ?? "—").substring(0, 30)}</td>)}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        );
-                      })()}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-2">Showing first 10 rows. Full dataset: {selected.rowCount.toLocaleString()} rows × {selected.columnCount} columns.</p>
-                  </TabsContent>
-                </Tabs>
-              )}
+                  </div>
+                )}
+
+                {edaTab === "Univariate" && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-card border rounded-lg p-4">
+                        <label className="text-[10px] text-muted-foreground uppercase">Numeric Feature</label>
+                        <select className="mt-1 w-full text-xs bg-background border rounded px-2 py-1"
+                          value={selectedNumCol} onChange={e => setSelectedNumCol(e.target.value)} data-testid="select-numeric-col">
+                          {numCols.map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                        {selectedNum && (
+                          <div className="mt-3 space-y-0.5">
+                            <StatRow label="Mean" value={selectedNum.mean} />
+                            <StatRow label="Median" value={selectedNum.median} />
+                            <StatRow label="Std Dev" value={selectedNum.stdDev} />
+                            <StatRow label="Min / Max" value={`${selectedNum.min} / ${selectedNum.max}`} />
+                            <StatRow label="Q1 / Q3" value={`${selectedNum.q1} / ${selectedNum.q3}`} />
+                            <StatRow label="Missing" value={`${selectedNum.nullCount} (${(100 - selectedNum.completeness).toFixed(1)}%)`} />
+                            <div className="pt-1 mt-1 border-t border-border/30">
+                              <StatRow label="Churn cohort avg" value={selectedNum.churnMean} />
+                              <StatRow label="Retained cohort avg" value={selectedNum.retainedMean} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-[10px] text-muted-foreground uppercase mb-3">Distribution — {selectedNumCol}</h4>
+                        {selectedNum?.histogram && (
+                          <div className="space-y-1">
+                            {selectedNum.histogram.map((b: any, i: number) => {
+                              const mx = Math.max(...selectedNum.histogram.map((x: any) => x.count));
+                              return <HistogramBar key={i} label={b.label} count={b.count} max={mx} />;
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="bg-card border rounded-lg p-4">
+                      <label className="text-[10px] text-muted-foreground uppercase">Categorical Feature</label>
+                      <select className="mt-1 w-full text-xs bg-background border rounded px-2 py-1"
+                        value={selectedCatCol} onChange={e => setSelectedCatCol(e.target.value)} data-testid="select-cat-col">
+                        {catCols.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      {selectedCat && (
+                        <div className="mt-3 space-y-1">
+                          {selectedCat.top?.map((item: any) => {
+                            const mx = selectedCat.top[0]?.count || 1;
+                            return <HistogramBar key={item.label} label={item.label} count={item.count} max={mx} churnCount={item.churnCount} />;
+                          })}
+                          <p className="text-[9px] text-muted-foreground mt-2">Red fill = churned proportion within bar</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {edaTab === "Bivariate" && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-card border rounded-lg p-4">
+                      <h4 className="text-xs font-semibold mb-3 text-muted-foreground uppercase">Churn Rate by Risk Category</h4>
+                      <div className="space-y-3">
+                        {(eda.bivariate?.riskCategory || []).map((item: any) => (
+                          <div key={item.label} className="space-y-1">
+                            <div className="flex justify-between text-xs">
+                              <span className="capitalize font-medium">{item.label}</span>
+                              <span className="font-mono text-red-400">{item.churnRate}% churn</span>
+                            </div>
+                            <div className="h-3 bg-muted rounded overflow-hidden">
+                              <div className={`h-full rounded ${item.label === "high" ? "bg-red-500" : item.label === "medium" ? "bg-amber-500" : "bg-emerald-500"}`}
+                                style={{ width: `${Math.min(item.churnRate, 100)}%` }} />
+                            </div>
+                            <span className="text-[9px] text-muted-foreground">{item.count.toLocaleString()} customers · {item.churnCount} churned</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="bg-card border rounded-lg p-4">
+                      <h4 className="text-xs font-semibold mb-3 text-muted-foreground uppercase">Avg Revenue by Value Tier</h4>
+                      <div className="space-y-3">
+                        {(eda.bivariate?.valueTier || []).filter((item: any) => item.count > 0).map((item: any) => {
+                          const maxRev = Math.max(...(eda.bivariate?.valueTier || []).map((x: any) => x.avgRevenue || 0), 1);
+                          return (
+                            <div key={item.label} className="space-y-1">
+                              <div className="flex justify-between text-xs">
+                                <span className="capitalize font-medium">{item.label}</span>
+                                <span className="font-mono text-blue-400">${item.avgRevenue}/mo</span>
+                              </div>
+                              <div className="h-3 bg-muted rounded overflow-hidden">
+                                <div className="h-full bg-blue-500 rounded" style={{ width: `${(item.avgRevenue / maxRev) * 100}%` }} />
+                              </div>
+                              <span className="text-[9px] text-muted-foreground">{item.count.toLocaleString()} customers</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {edaTab === "Multivariate" && (
+                  <div className="bg-card border rounded-lg overflow-hidden">
+                    <div className="px-4 py-3 border-b">
+                      <h4 className="text-xs font-semibold">Churn Rate — Value Tier × Contract Status (Top 20 Groups)</h4>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b bg-muted/30">
+                            {["Value Tier", "Contract", "Customers", "Churn Rate", "Avg Revenue", "Risk Bar"].map(h => (
+                              <th key={h} className="text-left px-3 py-2 text-muted-foreground">{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(eda.multivariate || []).map((g: any, i: number) => (
+                            <tr key={i} className="border-b hover:bg-muted/10">
+                              <td className="px-3 py-2 capitalize">{g.valueTier}</td>
+                              <td className="px-3 py-2 text-muted-foreground">{g.contractStatus}</td>
+                              <td className="px-3 py-2 font-mono">{g.total.toLocaleString()}</td>
+                              <td className="px-3 py-2 font-mono font-bold" style={{ color: g.churnRate > 30 ? "#ef4444" : g.churnRate > 15 ? "#f59e0b" : "#10b981" }}>
+                                {g.churnRate}%
+                              </td>
+                              <td className="px-3 py-2 font-mono">${g.avgRevenue}</td>
+                              <td className="px-3 py-2 w-24">
+                                <div className="h-2 bg-muted rounded overflow-hidden">
+                                  <div className="h-full rounded" style={{ width: `${Math.min(g.churnRate, 100)}%`, backgroundColor: g.churnRate > 30 ? "#ef4444" : g.churnRate > 15 ? "#f59e0b" : "#10b981" }} />
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {edaTab === "Time Trends" && (
+                  <div className="bg-card border rounded-lg p-4">
+                    <h4 className="text-xs font-semibold mb-4 text-muted-foreground uppercase">Churn {"&"} Revenue by Tenure Cohort</h4>
+                    <div className="space-y-4">
+                      {(eda.timeTrends || []).map((t: any) => (
+                        <div key={t.bucket} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="font-medium">{t.bucket}</span>
+                            <div className="flex gap-4 text-[10px] text-muted-foreground">
+                              <span>{t.total.toLocaleString()} customers</span>
+                              <span className="text-red-400">{t.churned} churned ({t.churnRate}%)</span>
+                              <span className="text-blue-400">${t.avgRevenue}/mo avg</span>
+                            </div>
+                          </div>
+                          <div className="flex gap-px h-5 rounded overflow-hidden">
+                            {t.total > 0 && (
+                              <>
+                                <div className="bg-emerald-500/50" style={{ flex: t.total - t.churned }} />
+                                <div className="bg-red-500/70" style={{ flex: t.churned }} />
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[9px] text-muted-foreground mt-3">Green = retained · Red = churned (proportional width)</p>
+                  </div>
+                )}
+
+                {edaTab === "Correlation" && (
+                  <div className="bg-card border rounded-lg overflow-hidden">
+                    <div className="px-4 py-3 border-b">
+                      <h4 className="text-xs font-semibold">Pearson Correlation — Top Feature Pairs</h4>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">Blue = positive · Red = negative</p>
+                    </div>
+                    <div className="p-4 space-y-2">
+                      {(eda.correlationMatrix || []).slice(0, 21).map((c: any) => {
+                        const abs = Math.abs(c.corr);
+                        const isPos = c.corr >= 0;
+                        return (
+                          <div key={`${c.col1}-${c.col2}`} className="flex items-center gap-2">
+                            <span className="w-28 text-right text-muted-foreground truncate text-[10px]">{c.col1}</span>
+                            <span className="text-muted-foreground/40 text-[10px]">↔</span>
+                            <span className="w-28 text-muted-foreground truncate text-[10px]">{c.col2}</span>
+                            <div className="flex-1 h-3 bg-muted rounded overflow-hidden">
+                              <div className={`h-full ${isPos ? "bg-blue-500" : "bg-red-500"} opacity-70 rounded`} style={{ width: `${abs * 100}%` }} />
+                            </div>
+                            <span className={`w-14 text-right font-mono font-bold text-[10px] ${isPos ? "text-blue-500" : "text-red-500"}`}>
+                              {isPos ? "+" : ""}{c.corr.toFixed(3)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {edaTab === "Data Risks" && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <KpiCard label="Class Imbalance" value={`${eda.dataRisks?.classImbalance}%`} color={eda.dataRisks?.classImbalance > 30 ? "amber" : "green"} sub="positive class rate" />
+                      <KpiCard label="Duplicates" value={eda.dataRisks?.duplicates ?? 0} color={(eda.dataRisks?.duplicates ?? 0) > 0 ? "red" : "green"} />
+                      <KpiCard label="Fields w/ Nulls" value={eda.dataRisks?.nullRisks?.length ?? 0} color={(eda.dataRisks?.nullRisks?.length ?? 0) > 3 ? "amber" : "green"} />
+                      <KpiCard label="Outlier Columns" value={eda.dataRisks?.outliers?.length ?? 0} color={(eda.dataRisks?.outliers?.length ?? 0) > 0 ? "amber" : "green"} />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 text-muted-foreground uppercase flex items-center gap-2">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />Null / Missing Data
+                        </h4>
+                        <div className="space-y-1.5">
+                          {(eda.dataRisks?.nullRisks || []).map((r: any) => (
+                            <div key={r.col} className="flex justify-between items-center text-xs">
+                              <span>{r.col}</span>
+                              <div className="flex items-center gap-2">
+                                <div className="w-20 h-2 bg-muted rounded overflow-hidden">
+                                  <div className="h-full bg-amber-500 rounded" style={{ width: `${100 - r.completeness}%` }} />
+                                </div>
+                                <span className="text-amber-500 font-mono">{r.nullCount} nulls</span>
+                              </div>
+                            </div>
+                          ))}
+                          {(eda.dataRisks?.nullRisks?.length ?? 0) === 0 && (
+                            <p className="text-xs text-emerald-500">✓ No missing values detected.</p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="bg-card border rounded-lg p-4">
+                        <h4 className="text-xs font-semibold mb-3 text-muted-foreground uppercase flex items-center gap-2">
+                          <Activity className="w-3.5 h-3.5 text-red-500" />Outliers {"&"} Low Variance
+                        </h4>
+                        <div className="space-y-1.5">
+                          {(eda.dataRisks?.outliers || []).map((o: any) => (
+                            <div key={o.col} className="flex items-center gap-2 text-xs">
+                              <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
+                              <span className="font-medium">{o.col}</span>
+                              <span className="text-muted-foreground">{o.issue}</span>
+                            </div>
+                          ))}
+                          {(eda.dataRisks?.lowVariance || []).map((o: any) => (
+                            <div key={o.col} className="flex items-center gap-2 text-xs">
+                              <AlertTriangle className="w-3 h-3 text-blue-500 shrink-0" />
+                              <span className="font-medium">{o.col}</span>
+                              <span className="text-muted-foreground">{o.issue}</span>
+                            </div>
+                          ))}
+                          {(eda.dataRisks?.outliers?.length ?? 0) === 0 && (eda.dataRisks?.lowVariance?.length ?? 0) === 0 && (
+                            <p className="text-xs text-emerald-500">✓ No outliers or low-variance features detected.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* FEATURE BUILDER */}
+        {activeTab === "features" && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <KpiCard label="Built Features" value={builtFeatures.length} color="blue" />
+              <KpiCard label="Ready" value={builtFeatures.filter(f => f.status === "Ready").length} color="green" />
+              <KpiCard label="Feature Types" value={FEATURE_TYPES.length} />
+              <KpiCard label="Source Fields" value={numCols.length + catCols.length} />
             </div>
-          )}
-        </TabsContent>
-      </Tabs>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-1 bg-card border rounded-lg p-4">
+                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Feature Type Library</h4>
+                <div className="space-y-1.5">
+                  {FEATURE_TYPES.map(type => (
+                    <div key={type} className="border rounded overflow-hidden">
+                      <div className="flex items-center justify-between px-3 py-2 hover:bg-muted/20 transition-colors">
+                        <button className="flex-1 text-left"
+                          onClick={() => setExpandedFeature(expandedFeature === type ? null : type)}
+                          data-testid={`toggle-feature-${type.toLowerCase().replace(/\s/g, "-")}`}>
+                          <div className="flex items-center gap-2 text-xs font-medium">
+                            {expandedFeature === type ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                            {type}
+                          </div>
+                        </button>
+                        <Button size="icon" variant="ghost" className="h-5 w-5 hover:bg-primary/10 hover:text-primary"
+                          onClick={() => addFeature(type)} data-testid={`button-add-feature-${type.toLowerCase().replace(/\s/g, "-")}`}>
+                          <Plus className="w-3 h-3" />
+                        </Button>
+                      </div>
+                      {expandedFeature === type && (
+                        <div className="px-3 pb-2 text-[10px] text-muted-foreground bg-muted/10 border-t">
+                          <p className="pt-2">{featureDescriptions[type]}</p>
+                          <p className="mt-1 font-mono text-primary/70">{featureFormulas[type]}</p>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="md:col-span-2 bg-card border rounded-lg overflow-hidden">
+                <div className="px-4 py-3 border-b flex items-center justify-between">
+                  <h4 className="text-xs font-semibold flex items-center gap-2"><Zap className="w-3.5 h-3.5 text-primary" />Built Features</h4>
+                  <span className="text-[10px] text-muted-foreground">{builtFeatures.length} feature{builtFeatures.length !== 1 ? "s" : ""}</span>
+                </div>
+                {builtFeatures.length === 0 ? (
+                  <div className="p-8 text-center text-muted-foreground text-xs">
+                    <Zap className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                    Click + on any feature type to build an engineered feature.
+                  </div>
+                ) : (
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b bg-muted/30">
+                        {["Name", "Type", "Formula", "Status", ""].map(h => (
+                          <th key={h} className="text-left px-3 py-2 text-muted-foreground">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {builtFeatures.map(f => (
+                        <tr key={f.id} className="border-b hover:bg-muted/10" data-testid={`row-feature-${f.id}`}>
+                          <td className="px-3 py-2 font-mono text-primary text-[10px]">{f.name}</td>
+                          <td className="px-3 py-2 text-muted-foreground">{f.type}</td>
+                          <td className="px-3 py-2 font-mono text-[10px] text-amber-400">{f.formula}</td>
+                          <td className="px-3 py-2"><StatusBadge status={f.status} /></td>
+                          <td className="px-3 py-2">
+                            <Button size="icon" variant="ghost" className="h-5 w-5 hover:text-red-500"
+                              onClick={() => setBuiltFeatures(prev => prev.filter(x => x.id !== f.id))}
+                              data-testid={`button-delete-feature-${f.id}`}>
+                              <Trash2 className="w-3 h-3" />
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Dataset</AlertDialogTitle>
+            <AlertDialogDescription>
+              Delete <strong>{deleteTarget?.name}</strong> ({deleteTarget?.rowCount?.toLocaleString()} rows)? This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => deleteTarget && deleteMut.mutate(deleteTarget.id)}>
+              Delete Dataset
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OrionLayout>
   );
 }

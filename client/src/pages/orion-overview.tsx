@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { OrionLayout, KpiCard, StatusBadge } from "@/components/orion-layout";
+import { OrionLayout, KpiCard, StatusBadge, OrionNav } from "@/components/orion-layout";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ export default function OrionOverview() {
 
   return (
     <OrionLayout title="ML Orion Overview" subtitle="Decision model factory — all numbers from live database" isLoading={isLoading}>
+      <div className="mb-4"><OrionNav current="/orion/overview" /></div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <KpiCard label="Total Models" value={kpis.totalModels ?? "—"} />
         <KpiCard label="Deployed" value={kpis.deployedModels ?? "—"} trend={kpis.deployedModels > 0 ? "up" : undefined} />

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { OrionLayout, KpiCard, StatusBadge } from "@/components/orion-layout";
+import { OrionLayout, KpiCard, StatusBadge, OrionNav } from "@/components/orion-layout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,6 +61,7 @@ export default function OrionOutcomes() {
 
   return (
     <OrionLayout title="Outcomes & Recommendations" subtitle="Retention action results — same data as Retention Action Center" isLoading={isLoading}>
+      <div className="mb-4"><OrionNav current="/orion/outcomes" /></div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <KpiCard label="Actions Triggered" value={tracker.actionsTriggered ?? "—"} />
         <KpiCard label="Actions Completed" value={tracker.actionsExecuted ?? "—"} />

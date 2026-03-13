@@ -6,7 +6,7 @@ A decision intelligence platform for a US internet service provider focusing on 
 ## Architecture
 - **Frontend**: React + TypeScript + Vite, Shadcn UI components, Recharts for visualization, Wouter for routing
 - **Backend**: Express.js with TypeScript, PostgreSQL via Drizzle ORM
-- **Database**: PostgreSQL with tables for customers, churn_events, datasets, ml_models, predictions, recommendations
+- **Database**: PostgreSQL with tables for customers, churn_events, datasets, ml_models, predictions, recommendations, audit_log
 - **Theme**: Dark navy primary (#1a2744), copper/amber accent, risk colors (red/amber/green)
 
 ## Navigation & Pages
@@ -20,12 +20,13 @@ A decision intelligence platform for a US internet service provider focusing on 
 6. **Strategy Insights** `/strategy/:tab` — Competitive Landscape, Network Health Impact, Migration Intelligence
 
 ### ML Orion — Decision Model Factory (6 pages, /orion/*)
+All 6 pages have cross-page nav (OrionNav breadcrumb at top).
 1. **Overview** `/orion/overview` — Model health dashboard, KPIs, drift alerts
-2. **Data** `/orion/data` — Dataset upload, quality checks, EDA, feature selection
-3. **Experiments** `/orion/experiments` — Train models (6 algorithms), live DB training, comparison
-4. **Deploy** `/orion/deploy` — Model management + scoring results (Score All Customers)
+2. **Data** `/orion/data` — Dataset registry (delete with confirm + audit), EDA sub-tabs (Overview/Univariate/Bivariate/Multivariate/Time Trends/Correlation/Data Risks using live DB via /api/orion/eda-live), Feature Builder (7 types: rolling/lag/trend/ratio/flag/segment/interaction)
+3. **Experiments** `/orion/experiments` — Train models (6 algorithms), live DB training, comparison, deploy/experiment links
+4. **Deploy** `/orion/deploy` — Deploy/undeploy/delete, Score All Customers, Monitoring sub-tabs (Overview/Drift/Coverage), PSI/KS/drift bars, prediction coverage stacked bars, Submit for Approval dialog with approve/reject workflow
 5. **Outcomes** `/orion/outcomes` — Post-deployment accuracy, save funnel, revenue impact
-6. **Governance** `/orion/governance` — Audit log, approvals, policy registry
+6. **Governance** `/orion/governance` — Model registry (with trained/deployed dates, approval status, approver), real audit log from DB (action/entity/user/team/status), Compliance matrix
 
 #### ML Orion — Real ML Training
 - **6 real ML algorithms** implemented from scratch in `server/ml-trainer.ts`:

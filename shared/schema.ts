@@ -82,6 +82,10 @@ export const mlModels = pgTable("ml_models", {
   trainedAt: timestamp("trained_at").defaultNow(),
   isDeployed: boolean("is_deployed").default(false),
   deployedAt: timestamp("deployed_at"),
+  approvalStatus: varchar("approval_status", { length: 30 }).default("pending"),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at"),
+  approvalNotes: text("approval_notes"),
 });
 
 export const predictions = pgTable("predictions", {
@@ -111,12 +115,26 @@ export const recommendations = pgTable("recommendations", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const auditLog = pgTable("audit_log", {
+  id: serial("id").primaryKey(),
+  action: varchar("action", { length: 50 }).notNull(),
+  entityType: varchar("entity_type", { length: 30 }).notNull(),
+  entityId: integer("entity_id"),
+  entityName: text("entity_name"),
+  detail: text("detail"),
+  user: varchar("user", { length: 100 }).notNull().default("system"),
+  team: varchar("team", { length: 100 }).notNull().default("ML Ops"),
+  status: varchar("status", { length: 20 }).notNull().default("success"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const insertCustomerSchema = createInsertSchema(customers).omit({ id: true, createdAt: true });
 export const insertChurnEventSchema = createInsertSchema(churnEvents).omit({ id: true });
 export const insertDatasetSchema = createInsertSchema(datasets).omit({ id: true, uploadedAt: true });
 export const insertMlModelSchema = createInsertSchema(mlModels).omit({ id: true, trainedAt: true });
 export const insertPredictionSchema = createInsertSchema(predictions).omit({ id: true, predictedAt: true });
 export const insertRecommendationSchema = createInsertSchema(recommendations).omit({ id: true, createdAt: true });
+export const insertAuditLogSchema = createInsertSchema(auditLog).omit({ id: true, createdAt: true });
 
 export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 export type Customer = typeof customers.$inferSelect;
@@ -130,3 +148,5 @@ export type InsertPrediction = z.infer<typeof insertPredictionSchema>;
 export type Prediction = typeof predictions.$inferSelect;
 export type InsertRecommendation = z.infer<typeof insertRecommendationSchema>;
 export type Recommendation = typeof recommendations.$inferSelect;
+export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
+export type AuditLogEntry = typeof auditLog.$inferSelect;
