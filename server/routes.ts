@@ -1152,8 +1152,8 @@ export function registerOrionRoutes(app: Express) {
       const activeCustomers = allCustomers.filter(c => !c.isChurned);
       const weights = (model as any).modelWeights;
 
-      // Clear any previous predictions for this model to avoid duplicates
-      await storage.clearPredictionsByModel(model.id);
+      // Clear ALL existing predictions before scoring so counts stay accurate (one model's predictions only)
+      await storage.clearAllPredictions();
       console.log(`[ML] Scoring ${activeCustomers.length} customers with ${model.algorithm}...`);
 
       const created: any[] = [];

@@ -29,6 +29,7 @@ export interface IStorage {
   deleteMlModel(id: number): Promise<void>;
   getPredictions(modelId?: number): Promise<Prediction[]>;
   clearPredictionsByModel(modelId: number): Promise<void>;
+  clearAllPredictions(): Promise<void>;
   createPrediction(data: InsertPrediction): Promise<Prediction>;
   getRecommendations(customerId?: number): Promise<Recommendation[]>;
   createRecommendation(data: InsertRecommendation): Promise<Recommendation>;
@@ -126,6 +127,10 @@ export class DatabaseStorage implements IStorage {
 
   async clearPredictionsByModel(modelId: number): Promise<void> {
     await db.delete(predictions).where(eq(predictions.modelId, modelId));
+  }
+
+  async clearAllPredictions(): Promise<void> {
+    await db.delete(predictions);
   }
 
   async createPrediction(data: InsertPrediction): Promise<Prediction> {
