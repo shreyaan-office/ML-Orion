@@ -25,6 +25,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/home" component={LandingPage} />
+      <Route path="/demo/:industry/:useCase/:section" component={UseCaseDemo} />
       <Route path="/demo/:industry/:useCase" component={UseCaseDemo} />
       <Route path="/" component={Dashboard} />
       <Route path="/churn-diagnostics/:tab?" component={ChurnDiagnostics} />
@@ -45,12 +46,12 @@ function Router() {
 
 const sidebarStyle = { "--sidebar-width": "17rem", "--sidebar-width-icon": "3rem" };
 
-function HeaderBar() {
+function HeaderLabel() {
   const [location] = useLocation();
-  let label = "Customer Churn Intelligence Platform";
-  if (location === "/home") label = "Decision Intelligence Platform";
-  else if (location.startsWith("/demo/")) label = "Decision Intelligence Platform — Demo";
-  return <span className="text-xs text-muted-foreground">{label}</span>;
+  if (location === "/home") return <span className="text-xs text-muted-foreground">ML Orion — Decision Intelligence Platform</span>;
+  if (location.startsWith("/demo/")) return <span className="text-xs text-muted-foreground">ML Orion — Use Case Demo</span>;
+  if (location.startsWith("/orion/")) return <span className="text-xs text-muted-foreground">ML Orion — ML Factory</span>;
+  return <span className="text-xs text-muted-foreground">ML Orion — Customer Churn Intelligence</span>;
 }
 
 function App() {
@@ -63,7 +64,7 @@ function App() {
             <div className="flex flex-col flex-1 min-w-0">
               <header className="flex items-center gap-2 p-2 border-b shrink-0">
                 <SidebarTrigger data-testid="button-sidebar-toggle" />
-                <HeaderBar />
+                <HeaderLabel />
               </header>
               <main className="flex-1 overflow-auto">
                 <Router />

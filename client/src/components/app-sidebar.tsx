@@ -7,7 +7,7 @@ import {
   Globe, Wifi, LineChart, Layers, Eye, Crosshair, BriefcaseBusiness,
   Database, FlaskConical, PackageCheck, MonitorDot, Bot, AreaChart,
   ScrollText, Workflow, FolderOpen, Microscope, HardDrive, CheckCircle2,
-  Server, TrendingUp, Gavel, LayoutGrid
+  Server, TrendingUp, Gavel, LayoutGrid, Home, ArrowLeft
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -15,9 +15,7 @@ import {
   SidebarHeader, SidebarFooter
 } from "@/components/ui/sidebar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Badge } from "@/components/ui/badge";
-
-const commandCenterItem = { title: "Command Center", url: "/", icon: LayoutDashboard };
+import { getIndustry, getUseCase } from "@/data/use-cases";
 
 const churnDiagnosticsItems = [
   { title: "Pattern Explorer", url: "/churn-diagnostics/patterns", icon: LineChart },
@@ -98,6 +96,88 @@ function NavGroup({ label, items, location, defaultOpen = true }: {
   );
 }
 
+const SECTION_ICONS = [LineChart, Layers, Shield, DollarSign];
+
+function DemoNav({ industryId, useCaseId, location }: { industryId: string; useCaseId: string; location: string }) {
+  const useCase = getUseCase(industryId, useCaseId);
+  const industry = getIndustry(industryId);
+  if (!useCase || !industry) return null;
+
+  const overviewUrl = `/demo/${industryId}/${useCaseId}`;
+  const sectionUrls = [
+    `/demo/${industryId}/${useCaseId}/analytics`,
+    `/demo/${industryId}/${useCaseId}/risk`,
+    `/demo/${industryId}/${useCaseId}/actions`,
+    `/demo/${industryId}/${useCaseId}/impact`,
+  ];
+
+  const [analyticsOpen, setAnalyticsOpen] = useState(true);
+
+  return (
+    <>
+      {/* Back to platform */}
+      <SidebarGroup>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild data-testid="nav-platform-home">
+                <Link href="/home"><Home className="w-4 h-4" /><span>Platform Home</span></Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild data-active={location === overviewUrl} data-testid="nav-demo-overview">
+                <Link href={overviewUrl}>
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Command Center</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+
+      {/* Business Analytics — demo sections */}
+      <div className="px-2 pt-1">
+        <button
+          onClick={() => setAnalyticsOpen(o => !o)}
+          data-testid="toggle-demo-analytics"
+          className="flex items-center justify-between w-full px-2 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
+        >
+          <div className="flex items-center gap-1.5">
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Business Analytics</span>
+          </div>
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${analyticsOpen ? "" : "-rotate-90"}`} />
+        </button>
+      </div>
+
+      {analyticsOpen && (
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {useCase.businessTabs.slice(0, 4).map((tab, i) => {
+                const Icon = SECTION_ICONS[i] ?? Activity;
+                const url = sectionUrls[i];
+                return (
+                  <SidebarMenuItem key={tab.label}>
+                    <SidebarMenuButton asChild data-active={location === url}
+                      data-testid={`nav-demo-${tab.label.toLowerCase().replace(/\s+/g, '-')}`}>
+                      <Link href={url}>
+                        <Icon className="w-4 h-4" />
+                        <span>{tab.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+    </>
+  );
+}
+
 const businessUrls = [
   ...churnDiagnosticsItems, ...riskIntelligenceItems, ...retentionItems,
   ...businessImpactItems, ...strategyItems,
@@ -105,71 +185,91 @@ const businessUrls = [
 
 export function AppSidebar() {
   const [location] = useLocation();
+
+  // Detect demo pages
+  const demoMatch = location.match(/^\/demo\/([^/]+)\/([^/]+)/);
+  const isDemoPage = !!demoMatch;
+  const demoIndustryId = demoMatch?.[1] ?? "";
+  const demoUseCaseId = demoMatch?.[2] ?? "";
+
   const isBusinessActive = businessUrls.some(u => location === u || location.startsWith(u + "/"));
   const [businessOpen, setBusinessOpen] = useState(isBusinessActive || location === "/");
+
+  const demoUseCase = isDemoPage ? getUseCase(demoIndustryId, demoUseCaseId) : null;
 
   return (
     <Sidebar>
       <SidebarHeader className="p-4">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-md flex items-center justify-center" style={{ backgroundColor: "#FFD822" }}>
-            <TrendingDown className="w-4 h-4 text-black" />
+            <Zap className="w-4 h-4 text-black" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold leading-tight">Customer Churn</h2>
-            <p className="text-xs text-muted-foreground">Intelligence Platform</p>
+            <h2 className="text-sm font-bold leading-tight tracking-wide">ML Orion</h2>
+            {isDemoPage && demoUseCase ? (
+              <p className="text-[10px] text-muted-foreground truncate max-w-[120px]">{demoUseCase.shortName}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">Decision Intelligence</p>
+            )}
           </div>
         </div>
       </SidebarHeader>
+
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/home"} data-testid="nav-platform-home">
-                  <Link href="/home"><LayoutGrid className="w-4 h-4" /><span>Platform Home</span></Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/"} data-testid="nav-command-center">
-                  <Link href="/"><LayoutDashboard className="w-4 h-4" /><span>Command Center</span></Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        {/* Business Analytics — collapsible top-level section */}
-        <div className="px-2 pt-1">
-          <button
-            onClick={() => setBusinessOpen(o => !o)}
-            data-testid="toggle-business-section"
-            className="flex items-center justify-between w-full px-2 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
-          >
-            <div className="flex items-center gap-1.5">
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Business Analytics</span>
-            </div>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${businessOpen ? "" : "-rotate-90"}`} />
-          </button>
-        </div>
-
-        {businessOpen && (
+        {isDemoPage ? (
+          /* ── DEMO USE CASE NAV ── */
+          <DemoNav industryId={demoIndustryId} useCaseId={demoUseCaseId} location={location} />
+        ) : (
+          /* ── CUSTOMER CHURN NAV ── */
           <>
-            <NavGroup label="Churn Diagnostics" items={churnDiagnosticsItems} location={location} defaultOpen={false} />
-            <NavGroup label="Customer Risk Intelligence" items={riskIntelligenceItems} location={location} defaultOpen={false} />
-            <NavGroup label="Retention Action Center" items={retentionItems} location={location} defaultOpen={false} />
-            <NavGroup label="Business Impact" items={businessImpactItems} location={location} defaultOpen={false} />
-            <NavGroup label="Strategy Insights" items={strategyItems} location={location} defaultOpen={false} />
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton asChild data-active={location === "/home"} data-testid="nav-platform-home">
+                      <Link href="/home"><LayoutGrid className="w-4 h-4" /><span>Platform Home</span></Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton asChild data-active={location === "/"} data-testid="nav-command-center">
+                      <Link href="/"><LayoutDashboard className="w-4 h-4" /><span>Command Center</span></Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+
+            <div className="px-2 pt-1">
+              <button
+                onClick={() => setBusinessOpen(o => !o)}
+                data-testid="toggle-business-section"
+                className="flex items-center justify-between w-full px-2 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
+              >
+                <div className="flex items-center gap-1.5">
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Business Analytics</span>
+                </div>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${businessOpen ? "" : "-rotate-90"}`} />
+              </button>
+            </div>
+
+            {businessOpen && (
+              <>
+                <NavGroup label="Churn Diagnostics" items={churnDiagnosticsItems} location={location} defaultOpen={false} />
+                <NavGroup label="Customer Risk Intelligence" items={riskIntelligenceItems} location={location} defaultOpen={false} />
+                <NavGroup label="Retention Action Center" items={retentionItems} location={location} defaultOpen={false} />
+                <NavGroup label="Business Impact" items={businessImpactItems} location={location} defaultOpen={false} />
+                <NavGroup label="Strategy Insights" items={strategyItems} location={location} defaultOpen={false} />
+              </>
+            )}
           </>
         )}
 
+        {/* ── ML ORION — always visible ── */}
         <Collapsible defaultOpen={location.startsWith("/orion/")}>
           <SidebarGroup>
             <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
-              <SidebarGroupLabel className="flex-1 text-left">
-                <span>ML Orion</span>
-              </SidebarGroupLabel>
+              <SidebarGroupLabel className="flex-1 text-left">ML Orion</SidebarGroupLabel>
               <ChevronDown className="w-3 h-3 text-muted-foreground mr-2" />
             </CollapsibleTrigger>
             <CollapsibleContent>
@@ -193,9 +293,10 @@ export function AppSidebar() {
           </SidebarGroup>
         </Collapsible>
       </SidebarContent>
+
       <SidebarFooter className="p-3">
         <div className="text-[10px] text-muted-foreground text-center">
-          Customer Churn Intelligence v2.0
+          ML Orion v2.0 — Decision Intelligence Platform
         </div>
       </SidebarFooter>
     </Sidebar>
