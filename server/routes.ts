@@ -923,6 +923,8 @@ export function registerOrionRoutes(app: Express) {
       const activeCustomers = allCustomers.filter(c => !c.isChurned);
       const weights = (model as any).modelWeights;
 
+      // Clear any previous predictions for this model to avoid duplicates
+      await storage.clearPredictionsByModel(model.id);
       console.log(`[ML] Scoring ${activeCustomers.length} customers with ${model.algorithm}...`);
 
       const created: any[] = [];
@@ -958,10 +960,18 @@ export function registerOrionRoutes(app: Express) {
           monthly_revenue: { driver: "High Revenue Risk", check: () => (cust.monthlyRevenue || 0) > 100 },
           contract_month_to_month: { driver: "No Contract Lock-in", check: () => cust.contractStatus === "month-to-month" },
           credit_score: { driver: "Low Credit Score", check: () => (cust.creditScore || 800) < 600 },
+          actual_speed: { driver: "Speed Gap", check: () => (cust.provisionedSpeed || 0) > 0 && ((cust.actualSpeed || 0) / (cust.provisionedSpeed || 1)) < 0.7 },
+          provisioned_speed: { driver: "High Provisioned Speed Risk", check: () => (cust.provisionedSpeed || 0) > 50 },
+          avg_resolution_hours: { driver: "Slow Issue Resolution", check: () => (cust.avgResolutionHours || 0) > 24 },
+          tier_bronze: { driver: "Low Value Tier", check: () => (cust.valueTier || "").toLowerCase() === "bronze" },
+          tier_silver: { driver: "Mid Value Tier", check: () => (cust.valueTier || "").toLowerCase() === "silver" },
         };
         for (const f of topFeatures) {
           const dm = featureDriverMap[f.name];
-          if (dm?.check()) drivers.push({ driver: dm.driver, weight: parseFloat(f.importance.toFixed(3)) });
+          // Only include driver if it applies to this customer AND has meaningful importance
+          if (dm?.check() && f.importance > 0.005) {
+            drivers.push({ driver: dm.driver, weight: parseFloat(f.importance.toFixed(3)) });
+          }
         }
         if (drivers.length === 0) {
           if (cust.fiberAvailable) drivers.push({ driver: "Fiber Competition", weight: 0.25 });

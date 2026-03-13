@@ -25,6 +25,7 @@ export interface IStorage {
   createMlModel(data: InsertMlModel): Promise<MlModel>;
   updateMlModel(id: number, data: Partial<MlModel>): Promise<MlModel>;
   getPredictions(modelId?: number): Promise<Prediction[]>;
+  clearPredictionsByModel(modelId: number): Promise<void>;
   createPrediction(data: InsertPrediction): Promise<Prediction>;
   getRecommendations(customerId?: number): Promise<Recommendation[]>;
   createRecommendation(data: InsertRecommendation): Promise<Recommendation>;
@@ -107,6 +108,10 @@ export class DatabaseStorage implements IStorage {
       return db.select().from(predictions).where(eq(predictions.modelId, modelId));
     }
     return db.select().from(predictions);
+  }
+
+  async clearPredictionsByModel(modelId: number): Promise<void> {
+    await db.delete(predictions).where(eq(predictions.modelId, modelId));
   }
 
   async createPrediction(data: InsertPrediction): Promise<Prediction> {
