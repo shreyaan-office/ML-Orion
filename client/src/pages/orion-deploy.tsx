@@ -5,8 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel,
+  AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
-import { Rocket, PauseCircle, Zap, Activity, Target } from "lucide-react";
+import { Rocket, PauseCircle, Zap, Activity, Target, Trash2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -18,6 +23,7 @@ export default function OrionDeploy() {
   const [activeTab, setActiveTab] = useState("models");
   const [scoringModelId, setScoringModelId] = useState<number | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
 
   const { data: models = [] } = useQuery<any[]>({ queryKey: ["/api/models"] });
 
@@ -86,6 +92,25 @@ export default function OrionDeploy() {
     onError: (e: any) => {
       setScoringModelId(null);
       toast({ title: "Scoring failed", description: e.message, variant: "destructive" });
+    },
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("DELETE", `/api/models/${id}`);
+      return res.json();
+    },
+    onSuccess: (_: any, id: number) => {
+      qc.invalidateQueries({ queryKey: ["/api/models"] });
+      qc.invalidateQueries({ queryKey: ["/api/predictions"] });
+      qc.invalidateQueries({ queryKey: ["/api/orion/overview"] });
+      if (selectedModelId === id) setSelectedModelId(null);
+      setDeleteTargetId(null);
+      toast({ title: "Model deleted", description: "The model and all its predictions have been removed." });
+    },
+    onError: (e: any) => {
+      setDeleteTargetId(null);
+      toast({ title: "Delete failed", description: e.message, variant: "destructive" });
     },
   });
 
@@ -226,6 +251,15 @@ export default function OrionDeploy() {
                       >
                         <PauseCircle className="w-3 h-3" /> Undeploy
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-xs gap-1 text-red-600 hover:bg-red-50 border-red-200"
+                        onClick={() => setDeleteTargetId(m.id)}
+                        data-testid={`button-delete-deployed-${m.id}`}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </Button>
                     </div>
                     <button
                       className="mt-2 text-[11px] text-blue-600 hover:underline w-full text-left"
@@ -261,26 +295,37 @@ export default function OrionDeploy() {
                       <td className="p-3 font-semibold text-blue-600">{m.auc ? `${(m.auc * 100).toFixed(1)}%` : "—"}</td>
                       <td className="p-3">{m.f1Score ? `${(m.f1Score * 100).toFixed(1)}%` : "—"}</td>
                       <td className="p-3"><StatusBadge status={m.status} /></td>
-                      <td className="p-3 flex gap-1.5">
-                        <Button
-                          size="sm"
-                          className="h-6 text-xs gap-1"
-                          onClick={() => deployMut.mutate(m.id)}
-                          disabled={deployMut.isPending}
-                          data-testid={`button-deploy-${m.id}`}
-                        >
-                          <Rocket className="w-3 h-3" /> Deploy
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-xs gap-1"
-                          onClick={() => handleScore(m.id)}
-                          disabled={scoringModelId !== null || scoreMut.isPending}
-                          data-testid={`button-score-undeployed-${m.id}`}
-                        >
-                          <Target className="w-3 h-3" /> Score
-                        </Button>
+                      <td className="p-3">
+                        <div className="flex gap-1.5">
+                          <Button
+                            size="sm"
+                            className="h-6 text-xs gap-1"
+                            onClick={() => deployMut.mutate(m.id)}
+                            disabled={deployMut.isPending}
+                            data-testid={`button-deploy-${m.id}`}
+                          >
+                            <Rocket className="w-3 h-3" /> Deploy
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-xs gap-1"
+                            onClick={() => handleScore(m.id)}
+                            disabled={scoringModelId !== null || scoreMut.isPending}
+                            data-testid={`button-score-undeployed-${m.id}`}
+                          >
+                            <Target className="w-3 h-3" /> Score
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-xs gap-1 text-red-600 hover:bg-red-50 border-red-200"
+                            onClick={() => setDeleteTargetId(m.id)}
+                            data-testid={`button-delete-undeployed-${m.id}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -487,23 +532,34 @@ export default function OrionDeploy() {
                           {m.modelWeights ? "✓ Real ML" : "Formula"}
                         </Badge>
                       </td>
-                      <td className="p-3 flex gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-xs"
-                          onClick={() => { setSelectedModelId(m.id); setActiveTab("scoring"); }}
-                        >
-                          View Scores
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="h-6 text-xs gap-1"
-                          onClick={() => handleScore(m.id)}
-                          disabled={scoringModelId !== null || scoreMut.isPending}
-                        >
-                          <Zap className="w-3 h-3" /> Score
-                        </Button>
+                      <td className="p-3">
+                        <div className="flex gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-xs"
+                            onClick={() => { setSelectedModelId(m.id); setActiveTab("scoring"); }}
+                          >
+                            View Scores
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="h-6 text-xs gap-1"
+                            onClick={() => handleScore(m.id)}
+                            disabled={scoringModelId !== null || scoreMut.isPending}
+                          >
+                            <Zap className="w-3 h-3" /> Score
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-xs gap-1 text-red-600 hover:bg-red-50 border-red-200"
+                            onClick={() => setDeleteTargetId(m.id)}
+                            data-testid={`button-delete-monitoring-${m.id}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -513,6 +569,28 @@ export default function OrionDeploy() {
           </div>
         </TabsContent>
       </Tabs>
+
+      {/* Delete confirmation dialog */}
+      <AlertDialog open={deleteTargetId !== null} onOpenChange={open => { if (!open) setDeleteTargetId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this model?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete the model and all its scoring predictions. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              onClick={() => deleteTargetId !== null && deleteMut.mutate(deleteTargetId)}
+              data-testid="button-confirm-delete"
+            >
+              {deleteMut.isPending ? "Deleting…" : "Delete Model"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OrionLayout>
   );
 }

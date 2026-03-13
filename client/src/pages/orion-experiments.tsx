@@ -8,10 +8,15 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel,
+  AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import {
   FlaskConical, Database, Upload, Rocket, Zap, ArrowRight,
-  ChevronDown, ChevronUp, CheckCircle2,
+  ChevronDown, ChevronUp, CheckCircle2, Trash2,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -45,6 +50,7 @@ export default function OrionExperiments() {
   const [isTraining, setIsTraining] = useState(false);
   const [selectedModel, setSelectedModel] = useState<ModelType | null>(null);
   const [justTrainedId, setJustTrainedId] = useState<number | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
   const [showHyperparams, setShowHyperparams] = useState(false);
   const [nEstimators, setNEstimators] = useState(200);
   const [maxDepth, setMaxDepth] = useState(8);
@@ -99,6 +105,25 @@ export default function OrionExperiments() {
       });
     },
     onError: (e: any) => toast({ title: "Deploy failed", description: e.message, variant: "destructive" }),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("DELETE", `/api/models/${id}`);
+      return res.json();
+    },
+    onSuccess: (_: any, id: number) => {
+      qc.invalidateQueries({ queryKey: ["/api/models"] });
+      qc.invalidateQueries({ queryKey: ["/api/predictions"] });
+      qc.invalidateQueries({ queryKey: ["/api/orion/overview"] });
+      if (selectedModel?.id === id) setSelectedModel(null);
+      setDeleteTargetId(null);
+      toast({ title: "Model deleted", description: "The model and all its predictions have been removed." });
+    },
+    onError: (e: any) => {
+      setDeleteTargetId(null);
+      toast({ title: "Delete failed", description: e.message, variant: "destructive" });
+    },
   });
 
   const handleTrain = async () => {
@@ -487,6 +512,15 @@ export default function OrionExperiments() {
                           >
                             <Zap className="w-3 h-3" /> Score
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[10px] gap-1 px-2 text-red-600 hover:bg-red-50 border-red-200"
+                            onClick={() => setDeleteTargetId(m.id)}
+                            data-testid={`button-delete-row-${m.id}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -497,6 +531,28 @@ export default function OrionExperiments() {
           </div>
         </div>
       </div>
+
+      {/* Delete confirmation dialog */}
+      <AlertDialog open={deleteTargetId !== null} onOpenChange={open => { if (!open) setDeleteTargetId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this model?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete the model and all its scoring predictions. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              onClick={() => deleteTargetId !== null && deleteMut.mutate(deleteTargetId)}
+              data-testid="button-confirm-delete"
+            >
+              {deleteMut.isPending ? "Deleting…" : "Delete Model"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OrionLayout>
   );
 }

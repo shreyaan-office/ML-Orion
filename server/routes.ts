@@ -561,6 +561,18 @@ export async function registerRoutes(
     }
   });
 
+  app.delete("/api/models/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const model = await storage.getMlModel(id);
+      if (!model) return res.status(404).json({ message: "Model not found" });
+      await storage.deleteMlModel(id);
+      res.json({ success: true, deleted: id });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   registerOrionRoutes(app);
   return httpServer;
 }

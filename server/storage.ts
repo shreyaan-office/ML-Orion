@@ -24,6 +24,7 @@ export interface IStorage {
   getMlModel(id: number): Promise<MlModel | undefined>;
   createMlModel(data: InsertMlModel): Promise<MlModel>;
   updateMlModel(id: number, data: Partial<MlModel>): Promise<MlModel>;
+  deleteMlModel(id: number): Promise<void>;
   getPredictions(modelId?: number): Promise<Prediction[]>;
   clearPredictionsByModel(modelId: number): Promise<void>;
   createPrediction(data: InsertPrediction): Promise<Prediction>;
@@ -101,6 +102,11 @@ export class DatabaseStorage implements IStorage {
   async updateMlModel(id: number, data: Partial<MlModel>): Promise<MlModel> {
     const [model] = await db.update(mlModels).set(data).where(eq(mlModels.id, id)).returning();
     return model;
+  }
+
+  async deleteMlModel(id: number): Promise<void> {
+    await db.delete(predictions).where(eq(predictions.modelId, id));
+    await db.delete(mlModels).where(eq(mlModels.id, id));
   }
 
   async getPredictions(modelId?: number): Promise<Prediction[]> {
