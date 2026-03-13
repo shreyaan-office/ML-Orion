@@ -228,14 +228,6 @@ function OverviewSection({ useCase, industry, industryColor }: any) {
         ))}
       </div>
 
-      {/* Demo notice */}
-      <div className="flex items-center gap-3 p-3 rounded-lg border border-amber-500/20 bg-amber-500/5">
-        <Info className="w-4 h-4 text-amber-400 flex-shrink-0" />
-        <p className="text-[11px] text-amber-300/80">
-          <span className="font-semibold">Demo Mode</span> — Representative data for showcase. For live end-to-end ML, visit{" "}
-          <Link href="/" className="underline font-medium hover:text-amber-300">Customer Churn (TMT)</Link>.
-        </p>
-      </div>
     </div>
   );
 }
@@ -643,9 +635,6 @@ export default function UseCaseDemo() {
           </div>
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-bold">{useCase.name}</h1>
-            <Badge variant="outline" className="text-[9px] uppercase tracking-wider border-amber-500/40 text-amber-400 bg-amber-500/10">
-              Demo
-            </Badge>
             <Badge variant="outline" className="text-[9px] uppercase tracking-wider" style={{ borderColor: meta.color + "40", color: meta.color }}>
               {industry.name}
             </Badge>

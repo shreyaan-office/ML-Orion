@@ -9,7 +9,7 @@ import {
   Database, FlaskConical, Rocket, TrendingUp, Gavel, BriefcaseBusiness,
   CheckCircle2, Clock, AlertTriangle, ArrowLeft, ChevronRight,
   Activity, Layers, Cpu, Package, Shield, FileText, Star,
-  BarChart3, Zap, Target, Info,
+  BarChart3, Zap, Target,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -802,9 +802,8 @@ export default function DemoOrionPage() {
           </div>
           <div>
             <h1 className="text-lg font-bold">{pageMeta.label}</h1>
-            <p className="text-xs text-muted-foreground">{useCase.name} · {industry.name} · Demo Mode</p>
+            <p className="text-xs text-muted-foreground">{useCase.name} · {industry.name}</p>
           </div>
-          <Badge variant="outline" className="ml-2 text-[9px] uppercase tracking-wider border-amber-500/40 text-amber-400 bg-amber-500/10">Demo</Badge>
         </div>
       </div>
 
@@ -816,14 +815,6 @@ export default function DemoOrionPage() {
       {page === "outcomes" && <PageOutcomes useCase={useCase} />}
       {page === "governance" && <PageGovernance useCase={useCase} bestAlgo={bestAlgo} />}
 
-      {/* Demo notice */}
-      <div className="flex items-center gap-3 p-3 rounded-lg border border-amber-500/20 bg-amber-500/5">
-        <Info className="w-4 h-4 text-amber-400 flex-shrink-0" />
-        <p className="text-[11px] text-amber-300/80">
-          <span className="font-semibold">Demo Mode</span> — All ML data shown here is representative. For a fully functional end-to-end Orion experience, visit the{" "}
-          <button onClick={() => navigate("/orion/overview")} className="underline hover:text-amber-300">Customer Churn ML Orion</button>.
-        </p>
-      </div>
     </div>
   );
 }

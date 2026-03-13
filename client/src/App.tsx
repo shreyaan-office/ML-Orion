@@ -49,7 +49,7 @@ const sidebarStyle = { "--sidebar-width": "17rem", "--sidebar-width-icon": "3rem
 
 function HeaderLabel() {
   const [location] = useLocation();
-  if (location.startsWith("/demo/")) return <span className="text-xs text-muted-foreground">ML Orion — Use Case Demo</span>;
+  if (location.startsWith("/demo/")) return <span className="text-xs text-muted-foreground">ML Orion — Use Case Intelligence</span>;
   if (location.startsWith("/orion/")) return <span className="text-xs text-muted-foreground">ML Orion — ML Factory</span>;
   return <span className="text-xs text-muted-foreground">ML Orion — Customer Churn Intelligence</span>;
 }
