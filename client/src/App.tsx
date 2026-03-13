@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -18,10 +18,14 @@ import OrionExperiments from "@/pages/orion-experiments";
 import OrionDeploy from "@/pages/orion-deploy";
 import OrionOutcomes from "@/pages/orion-outcomes";
 import OrionGovernance from "@/pages/orion-governance";
+import LandingPage from "@/pages/landing";
+import UseCaseDemo from "@/pages/use-case-demo";
 
 function Router() {
   return (
     <Switch>
+      <Route path="/home" component={LandingPage} />
+      <Route path="/demo/:industry/:useCase" component={UseCaseDemo} />
       <Route path="/" component={Dashboard} />
       <Route path="/churn-diagnostics/:tab?" component={ChurnDiagnostics} />
       <Route path="/risk-intelligence/:tab?" component={RiskIntelligence} />
@@ -41,6 +45,14 @@ function Router() {
 
 const sidebarStyle = { "--sidebar-width": "17rem", "--sidebar-width-icon": "3rem" };
 
+function HeaderBar() {
+  const [location] = useLocation();
+  let label = "Customer Churn Intelligence Platform";
+  if (location === "/home") label = "Decision Intelligence Platform";
+  else if (location.startsWith("/demo/")) label = "Decision Intelligence Platform — Demo";
+  return <span className="text-xs text-muted-foreground">{label}</span>;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -51,7 +63,7 @@ function App() {
             <div className="flex flex-col flex-1 min-w-0">
               <header className="flex items-center gap-2 p-2 border-b shrink-0">
                 <SidebarTrigger data-testid="button-sidebar-toggle" />
-                <span className="text-xs text-muted-foreground">Customer Churn Intelligence Platform</span>
+                <HeaderBar />
               </header>
               <main className="flex-1 overflow-auto">
                 <Router />

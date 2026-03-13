@@ -7,7 +7,7 @@ import {
   Globe, Wifi, LineChart, Layers, Eye, Crosshair, BriefcaseBusiness,
   Database, FlaskConical, PackageCheck, MonitorDot, Bot, AreaChart,
   ScrollText, Workflow, FolderOpen, Microscope, HardDrive, CheckCircle2,
-  Server, TrendingUp, Gavel
+  Server, TrendingUp, Gavel, LayoutGrid
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -125,6 +125,11 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/home"} data-testid="nav-platform-home">
+                  <Link href="/home"><LayoutGrid className="w-4 h-4" /><span>Platform Home</span></Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/"} data-testid="nav-command-center">
                   <Link href="/"><LayoutDashboard className="w-4 h-4" /><span>Command Center</span></Link>
