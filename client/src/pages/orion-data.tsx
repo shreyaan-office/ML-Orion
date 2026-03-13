@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { OrionLayout, KpiCard, StatusBadge, OrionNav } from "@/components/orion-layout";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Trash2, Database, AlertTriangle, Activity, Zap, Plus, ChevronDown, ChevronRight } from "lucide-react";
+import { Trash2, Database, AlertTriangle, Activity, Zap, Plus, ChevronDown, ChevronRight, Upload, Wifi } from "lucide-react";
 import type { Dataset } from "@shared/schema";
 
 const EDA_TABS = ["Overview", "Univariate", "Bivariate", "Multivariate", "Time Trends", "Correlation", "Data Risks"] as const;
@@ -42,18 +45,40 @@ function StatRow({ label, value }: { label: string; value: any }) {
 export default function OrionDataPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<"registry" | "eda" | "features">("registry");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [activeTab, setActiveTab] = useState<"ingest" | "registry" | "eda" | "features">("ingest");
+  const [ingestTab, setIngestTab] = useState<"file" | "db" | "live">("file");
   const [edaTab, setEdaTab] = useState<EdaTab>("Overview");
   const [deleteTarget, setDeleteTarget] = useState<Dataset | null>(null);
   const [selectedNumCol, setSelectedNumCol] = useState<string>("tenureMonths");
   const [selectedCatCol, setSelectedCatCol] = useState<string>("region");
   const [expandedFeature, setExpandedFeature] = useState<string | null>(null);
   const [builtFeatures, setBuiltFeatures] = useState<Array<{ id: string; type: string; name: string; formula: string; status: string }>>([]);
+  const [uploadName, setUploadName] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const [dbForm, setDbForm] = useState({ host: "", port: "5432", dbname: "", user: "", password: "" });
 
   const { data: datasets = [] } = useQuery<Dataset[]>({ queryKey: ["/api/datasets"] });
   const { data: eda, isLoading: edaLoading } = useQuery<any>({
     queryKey: ["/api/orion/eda-live"],
     staleTime: 60000,
+  });
+
+  const uploadMut = useMutation({
+    mutationFn: async (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", uploadName || file.name.replace(".csv", ""));
+      const r = await fetch("/api/datasets/upload", { method: "POST", body: fd });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    onSuccess: (d) => {
+      qc.invalidateQueries({ queryKey: ["/api/datasets"] });
+      setActiveTab("registry");
+      toast({ title: "Dataset uploaded", description: `${d.rowCount.toLocaleString()} rows ingested` });
+    },
+    onError: (e: any) => toast({ title: "Upload failed", description: e.message, variant: "destructive" }),
   });
 
   const deleteMut = useMutation({
@@ -65,6 +90,13 @@ export default function OrionDataPage() {
     },
     onError: (e: any) => toast({ title: "Delete failed", description: e.message, variant: "destructive" }),
   });
+
+  function handleFileDrop(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (!file.name.endsWith(".csv")) { toast({ title: "CSV files only", variant: "destructive" }); return; }
+    uploadMut.mutate(file);
+  }
 
   const numCols = eda?.numericStats ? Object.keys(eda.numericStats) : [];
   const catCols = eda?.catStats ? Object.keys(eda.catStats) : [];
@@ -107,7 +139,7 @@ export default function OrionDataPage() {
         <OrionNav current="/orion/data" />
 
         <div className="flex gap-1 border-b">
-          {(["registry", "eda", "features"] as const).map(t => (
+          {(["ingest", "registry", "eda", "features"] as const).map(t => (
             <button
               key={t}
               onClick={() => setActiveTab(t)}
@@ -116,10 +148,135 @@ export default function OrionDataPage() {
                 activeTab === t ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {t === "eda" ? "EDA (Live DB)" : t === "features" ? "Feature Builder" : "Dataset Registry"}
+              {t === "ingest" ? "Ingest Data" : t === "eda" ? "EDA (Live DB)" : t === "features" ? "Feature Builder" : "Dataset Registry"}
             </button>
           ))}
         </div>
+
+        {/* INGEST DATA */}
+        {activeTab === "ingest" && (
+          <div className="space-y-4">
+            <div className="flex gap-1 border-b">
+              {(["file", "db", "live"] as const).map(t => (
+                <button
+                  key={t}
+                  onClick={() => setIngestTab(t)}
+                  data-testid={`tab-ingest-${t}`}
+                  className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
+                    ingestTab === t ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t === "file" && <Upload className="w-3 h-3" />}
+                  {t === "db" && <Database className="w-3 h-3" />}
+                  {t === "live" && <Wifi className="w-3 h-3" />}
+                  {t === "file" ? "File Upload" : t === "db" ? "Database Connect" : "Live Feed"}
+                </button>
+              ))}
+            </div>
+
+            {ingestTab === "file" && (
+              <div className="max-w-xl space-y-4">
+                <div>
+                  <Label className="text-xs">Dataset Name (optional)</Label>
+                  <Input
+                    className="mt-1 h-8 text-xs"
+                    placeholder="e.g. Copper Churn Q1 2026"
+                    value={uploadName}
+                    onChange={e => setUploadName(e.target.value)}
+                    data-testid="input-dataset-name"
+                  />
+                </div>
+                <div
+                  className={`border-2 border-dashed rounded-lg p-10 text-center cursor-pointer transition-colors ${
+                    dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"
+                  }`}
+                  onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={e => { e.preventDefault(); setDragOver(false); handleFileDrop(e.dataTransfer.files); }}
+                  onClick={() => fileRef.current?.click()}
+                  data-testid="dropzone-upload"
+                >
+                  <Upload className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
+                  <p className="text-sm font-medium">Drop CSV file here or click to browse</p>
+                  <p className="text-xs text-muted-foreground mt-1">Supports .csv files up to 50 MB</p>
+                  {uploadMut.isPending && (
+                    <p className="text-xs text-primary mt-2 animate-pulse">Uploading and processing...</p>
+                  )}
+                </div>
+                <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={e => handleFileDrop(e.target.files)} />
+                <p className="text-xs text-muted-foreground">After upload, the dataset will appear in the Dataset Registry with automatic row/column profiling.</p>
+              </div>
+            )}
+
+            {ingestTab === "db" && (
+              <div className="max-w-xl border rounded-lg p-5 bg-card space-y-4">
+                <h3 className="text-sm font-semibold flex items-center gap-2"><Database className="w-4 h-4 text-primary" />External Database Connection</h3>
+                <p className="text-xs text-muted-foreground">Connect to an external PostgreSQL, MySQL, or Snowflake database to import training data.</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-xs">Host</Label>
+                    <Input className="mt-1 h-8 text-xs" placeholder="db.example.com" value={dbForm.host} onChange={e => setDbForm(p => ({ ...p, host: e.target.value }))} data-testid="input-db-host" />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Port</Label>
+                    <Input className="mt-1 h-8 text-xs" value={dbForm.port} onChange={e => setDbForm(p => ({ ...p, port: e.target.value }))} data-testid="input-db-port" />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Database</Label>
+                    <Input className="mt-1 h-8 text-xs" placeholder="churn_db" value={dbForm.dbname} onChange={e => setDbForm(p => ({ ...p, dbname: e.target.value }))} data-testid="input-db-name" />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Username</Label>
+                    <Input className="mt-1 h-8 text-xs" value={dbForm.user} onChange={e => setDbForm(p => ({ ...p, user: e.target.value }))} data-testid="input-db-user" />
+                  </div>
+                  <div className="col-span-2">
+                    <Label className="text-xs">Password</Label>
+                    <Input type="password" className="mt-1 h-8 text-xs" value={dbForm.password} onChange={e => setDbForm(p => ({ ...p, password: e.target.value }))} data-testid="input-db-password" />
+                  </div>
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <Button size="sm" variant="outline" className="text-xs" data-testid="button-test-connection">Test Connection</Button>
+                  <Button size="sm" className="text-xs" disabled={!dbForm.host || !dbForm.dbname} data-testid="button-import-db">Import Schema</Button>
+                </div>
+                <p className="text-xs text-muted-foreground">Note: For live Orion training, use the Experiment Lab's "Live Customer DB" option which connects directly to the platform database.</p>
+              </div>
+            )}
+
+            {ingestTab === "live" && (
+              <div className="max-w-xl border rounded-lg p-5 bg-card space-y-4">
+                <h3 className="text-sm font-semibold flex items-center gap-2"><Wifi className="w-4 h-4 text-primary" />Live Data Feed</h3>
+                <p className="text-xs text-muted-foreground">Configure a streaming connection for continuous model retraining on fresh data.</p>
+                <div className="space-y-3">
+                  <div>
+                    <Label className="text-xs">Feed Type</Label>
+                    <Select defaultValue="kafka">
+                      <SelectTrigger className="mt-1 h-8 text-xs" data-testid="select-feed-type"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="kafka">Apache Kafka</SelectItem>
+                        <SelectItem value="rest">REST Webhook</SelectItem>
+                        <SelectItem value="ws">WebSocket</SelectItem>
+                        <SelectItem value="kinesis">AWS Kinesis</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Endpoint / Broker URL</Label>
+                    <Input className="mt-1 h-8 text-xs" placeholder="kafka://broker:9092/churn-events" data-testid="input-feed-url" />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Topic / Path</Label>
+                    <Input className="mt-1 h-8 text-xs" placeholder="churn-events" data-testid="input-feed-topic" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                    <span className="text-xs text-muted-foreground">Not connected — configure connection above</span>
+                  </div>
+                  <Button size="sm" className="text-xs" data-testid="button-connect-feed">Connect Feed</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* DATASET REGISTRY */}
         {activeTab === "registry" && (
