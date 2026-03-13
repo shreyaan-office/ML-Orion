@@ -21,10 +21,9 @@ import OrionGovernance from "@/pages/orion-governance";
 import LandingPage from "@/pages/landing";
 import UseCaseDemo from "@/pages/use-case-demo";
 
-function Router() {
+function SidebarRouter() {
   return (
     <Switch>
-      <Route path="/home" component={LandingPage} />
       <Route path="/demo/:industry/:useCase/:section" component={UseCaseDemo} />
       <Route path="/demo/:industry/:useCase" component={UseCaseDemo} />
       <Route path="/" component={Dashboard} />
@@ -48,30 +47,47 @@ const sidebarStyle = { "--sidebar-width": "17rem", "--sidebar-width-icon": "3rem
 
 function HeaderLabel() {
   const [location] = useLocation();
-  if (location === "/home") return <span className="text-xs text-muted-foreground">ML Orion — Decision Intelligence Platform</span>;
   if (location.startsWith("/demo/")) return <span className="text-xs text-muted-foreground">ML Orion — Use Case Demo</span>;
   if (location.startsWith("/orion/")) return <span className="text-xs text-muted-foreground">ML Orion — ML Factory</span>;
   return <span className="text-xs text-muted-foreground">ML Orion — Customer Churn Intelligence</span>;
+}
+
+function AppContent() {
+  const [location] = useLocation();
+
+  /* ── Landing page: no sidebar, full screen ── */
+  if (location === "/home") {
+    return (
+      <div className="h-screen w-full overflow-auto">
+        <LandingPage />
+      </div>
+    );
+  }
+
+  /* ── All other routes: sidebar layout ── */
+  return (
+    <SidebarProvider style={sidebarStyle as React.CSSProperties}>
+      <div className="flex h-screen w-full">
+        <AppSidebar />
+        <div className="flex flex-col flex-1 min-w-0">
+          <header className="flex items-center gap-2 p-2 border-b shrink-0">
+            <SidebarTrigger data-testid="button-sidebar-toggle" />
+            <HeaderLabel />
+          </header>
+          <main className="flex-1 overflow-auto">
+            <SidebarRouter />
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
+  );
 }
 
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <SidebarProvider style={sidebarStyle as React.CSSProperties}>
-          <div className="flex h-screen w-full">
-            <AppSidebar />
-            <div className="flex flex-col flex-1 min-w-0">
-              <header className="flex items-center gap-2 p-2 border-b shrink-0">
-                <SidebarTrigger data-testid="button-sidebar-toggle" />
-                <HeaderLabel />
-              </header>
-              <main className="flex-1 overflow-auto">
-                <Router />
-              </main>
-            </div>
-          </div>
-        </SidebarProvider>
+        <AppContent />
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
