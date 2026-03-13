@@ -112,6 +112,16 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/customers/stats", async (_req, res) => {
+    try {
+      const all = await storage.getCustomers();
+      const active = all.filter(c => !c.isChurned);
+      res.json({ total: all.length, active: active.length, churned: all.length - active.length });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.get("/api/customers/:id", async (req, res) => {
     try {
       const customer = await storage.getCustomer(parseInt(req.params.id));

@@ -29,10 +29,10 @@ function DriftBar({ label, value, threshold, color = "amber" }: { label: string;
   );
 }
 
-function getMonitoringStatus(model: MlModel, predCount: number, totalPreds: number): { status: string; label: string } {
+function getMonitoringStatus(model: MlModel, predCount: number, totalActiveCustomers: number): { status: string; label: string } {
   if (!model.isDeployed) return { status: "stale", label: "Not Deployed" };
   if (predCount === 0) return { status: "stale", label: "Stale — No Predictions" };
-  const coverage = totalPreds > 0 ? predCount / totalPreds : 0;
+  const coverage = totalActiveCustomers > 0 ? predCount / totalActiveCustomers : 0;
   if (coverage < 0.3) return { status: "at risk", label: "At Risk — Low Coverage" };
   return { status: "healthy", label: "Healthy" };
 }
@@ -49,11 +49,13 @@ export default function OrionDeployPage() {
 
   const { data: modelsRaw = [] } = useQuery<MlModel[]>({ queryKey: ["/api/models"] });
   const { data: predictions = [] } = useQuery<any[]>({ queryKey: ["/api/predictions"] });
+  const { data: custStats } = useQuery<{ total: number; active: number; churned: number }>({ queryKey: ["/api/customers/stats"] });
 
   const models = modelsRaw as any[];
   const deployedModels = models.filter(m => m.isDeployed);
   const availableModels = models.filter(m => !m.isDeployed && m.status === "trained");
   const totalPredCount = (predictions as any[]).length;
+  const totalActiveCustomers = custStats?.active ?? 500;
 
   function predCountForModel(modelId: number) {
     return (predictions as any[]).filter((p: any) => p.modelId === modelId).length;
@@ -120,9 +122,9 @@ export default function OrionDeployPage() {
     ? parseFloat((deployedModels.reduce((s, m) => s + (m.auc || 0), 0) / deployedModels.length).toFixed(4))
     : 0;
 
-  const healthyCount = deployedModels.filter(m => getMonitoringStatus(m, predCountForModel(m.id), totalPredCount).status === "healthy").length;
-  const atRiskCount = deployedModels.filter(m => getMonitoringStatus(m, predCountForModel(m.id), totalPredCount).status === "at risk").length;
-  const staleCount = deployedModels.filter(m => getMonitoringStatus(m, predCountForModel(m.id), totalPredCount).status === "stale").length;
+  const healthyCount = deployedModels.filter(m => getMonitoringStatus(m, predCountForModel(m.id), totalActiveCustomers).status === "healthy").length;
+  const atRiskCount = deployedModels.filter(m => getMonitoringStatus(m, predCountForModel(m.id), totalActiveCustomers).status === "at risk").length;
+  const staleCount = deployedModels.filter(m => getMonitoringStatus(m, predCountForModel(m.id), totalActiveCustomers).status === "stale").length;
 
   const deleteTarget = models.find(m => m.id === deleteId);
 
@@ -166,7 +168,7 @@ export default function OrionDeployPage() {
                 <tbody>
                   {deployedModels.map(m => {
                     const predCount = predCountForModel(m.id);
-                    const monStatus = getMonitoringStatus(m, predCount, totalPredCount);
+                    const monStatus = getMonitoringStatus(m, predCount, totalActiveCustomers);
                     return (
                       <tr key={m.id} className="border-b hover:bg-muted/10" data-testid={`row-deployed-${m.id}`}>
                         <td className="px-3 py-2 font-medium max-w-[160px] truncate">{m.name}</td>
@@ -235,9 +237,9 @@ export default function OrionDeployPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {deployedModels.map(m => {
                     const predCount = predCountForModel(m.id);
-                    const monStatus = getMonitoringStatus(m, predCount, totalPredCount);
+                    const monStatus = getMonitoringStatus(m, predCount, totalActiveCustomers);
                     const drift = getDriftMetrics(m);
-                    const coverage = totalPredCount > 0 ? ((predCount / totalPredCount) * 100).toFixed(1) : "0.0";
+                    const coverage = totalActiveCustomers > 0 ? ((predCount / totalActiveCustomers) * 100).toFixed(1) : "0.0";
                     const driftAlert = drift.psi > 0.2 || drift.featureDrift > 0.25;
                     return (
                       <div key={m.id} className="border rounded-lg p-4 space-y-2" data-testid={`card-monitor-${m.id}`}>
@@ -314,10 +316,10 @@ export default function OrionDeployPage() {
             {monitorTab === "coverage" && (
               <div className="p-4">
                 <div className="space-y-3">
-                  <p className="text-[10px] text-muted-foreground">Prediction coverage across deployed models. Total customer predictions: <strong className="text-foreground">{totalPredCount.toLocaleString()}</strong></p>
+                  <p className="text-[10px] text-muted-foreground">Prediction coverage of active customer base ({totalActiveCustomers.toLocaleString()} active customers). Total predictions in system: <strong className="text-foreground">{totalPredCount.toLocaleString()}</strong></p>
                   {deployedModels.map(m => {
                     const predCount = predCountForModel(m.id);
-                    const pct = totalPredCount > 0 ? (predCount / totalPredCount) * 100 : 0;
+                    const pct = totalActiveCustomers > 0 ? (predCount / totalActiveCustomers) * 100 : 0;
                     const highRisk = (predictions as any[]).filter((p: any) => p.modelId === m.id && p.riskCategory === "high").length;
                     const medRisk = (predictions as any[]).filter((p: any) => p.modelId === m.id && p.riskCategory === "medium").length;
                     const lowRisk = predCount - highRisk - medRisk;
@@ -343,7 +345,7 @@ export default function OrionDeployPage() {
                           {predCount === 0 && <div className="flex-1 bg-muted" />}
                         </div>
                         <div className="flex justify-between text-[9px] text-muted-foreground">
-                          <span>Coverage: {pct.toFixed(1)}% of total predictions</span>
+                          <span>Coverage: {pct.toFixed(1)}% of {totalActiveCustomers} active customers ({predCount} scored)</span>
                           {predCount === 0 && <span className="text-amber-400">Run scoring to generate predictions</span>}
                         </div>
                       </div>
@@ -435,7 +437,7 @@ export default function OrionDeployPage() {
                 <tbody>
                   {models.filter(m => m.status !== "training").map(m => {
                     const predCount = predCountForModel(m.id);
-                    const monStatus = getMonitoringStatus(m, predCount, totalPredCount);
+                    const monStatus = getMonitoringStatus(m, predCount, totalActiveCustomers);
                     return (
                       <tr key={m.id} className="border-b hover:bg-muted/10" data-testid={`row-monitor-${m.id}`}>
                         <td className="px-3 py-2 font-medium max-w-[140px] truncate">{m.name}</td>
