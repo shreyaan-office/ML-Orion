@@ -15,6 +15,7 @@ export default function OrionDeploy() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [scoringModelId, setScoringModelId] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState("models");
 
   const { data: models = [] } = useQuery<any[]>({ queryKey: ["/api/models"] });
   const { data: allPreds = [] } = useQuery<any[]>({ queryKey: ["/api/predictions"] });
@@ -34,8 +35,9 @@ export default function OrionDeploy() {
     onSuccess: (r: any) => {
       qc.invalidateQueries({ queryKey: ["/api/predictions"] });
       qc.invalidateQueries({ queryKey: ["/api/orion/overview"] });
-      toast({ title: "Scoring complete", description: `${r.predicted} customers scored` });
+      toast({ title: "Scoring complete", description: `${r.predicted} customers scored — see Scoring Results tab` });
       setScoringModelId(null);
+      setActiveTab("scoring");
     },
     onError: (e: any) => { toast({ title: "Scoring failed", description: e.message, variant: "destructive" }); setScoringModelId(null); },
   });
@@ -85,7 +87,7 @@ export default function OrionDeploy() {
         <KpiCard label="Total Predictions" value={(allPreds as any[]).length.toLocaleString()} />
       </div>
 
-      <Tabs defaultValue="models">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="mb-4">
           <TabsTrigger value="models" data-testid="tab-models">Model Management</TabsTrigger>
           <TabsTrigger value="scoring" data-testid="tab-scoring">Scoring Results</TabsTrigger>
