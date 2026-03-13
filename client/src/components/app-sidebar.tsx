@@ -112,11 +112,11 @@ export function AppSidebar() {
     <Sidebar>
       <SidebarHeader className="p-4">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-md bg-primary flex items-center justify-center">
-            <TrendingDown className="w-4 h-4 text-primary-foreground" />
+          <div className="w-8 h-8 rounded-md flex items-center justify-center" style={{ backgroundColor: "#FFD822" }}>
+            <TrendingDown className="w-4 h-4 text-black" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold leading-tight">Copper Churn</h2>
+            <h2 className="text-sm font-semibold leading-tight">Customer Churn</h2>
             <p className="text-xs text-muted-foreground">Intelligence Platform</p>
           </div>
         </div>
@@ -190,7 +190,7 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarFooter className="p-3">
         <div className="text-[10px] text-muted-foreground text-center">
-          Copper Churn Intelligence v2.0
+          Customer Churn Intelligence v2.0
         </div>
       </SidebarFooter>
     </Sidebar>

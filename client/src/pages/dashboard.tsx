@@ -43,7 +43,7 @@ export default function Dashboard() {
       <div>
         <h1 className="text-2xl font-bold" data-testid="text-page-title">Command Center</h1>
         <p className="text-sm text-muted-foreground mt-1" data-testid="text-page-subtitle">
-          Real-time copper churn intelligence and operational overview
+          Real-time customer churn intelligence and operational overview
         </p>
       </div>
 
@@ -108,7 +108,7 @@ export default function Dashboard() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
               <Activity className="w-4 h-4 text-muted-foreground" />
-              Copper Churn Trend
+              Customer Churn Trend
             </CardTitle>
           </CardHeader>
           <CardContent>

@@ -39,7 +39,7 @@ export default function ChurnDiagnostics() {
     <div className="p-6 space-y-6 max-w-[1400px] mx-auto" data-testid="churn-diagnostics-page">
       <div>
         <h1 className="text-2xl font-bold" data-testid="text-page-title">Churn Diagnostics</h1>
-        <p className="text-sm text-muted-foreground mt-1">Deep-dive analysis of copper churn patterns, drivers, segments, and financial impact</p>
+        <p className="text-sm text-muted-foreground mt-1">Deep-dive analysis of customer churn patterns, drivers, segments, and financial impact</p>
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => navigate(`/churn-diagnostics/${v}`)} className="space-y-4">

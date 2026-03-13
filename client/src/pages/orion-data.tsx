@@ -195,7 +195,7 @@ export default function OrionDataPage() {
                   <Label className="text-xs">Dataset Name (optional)</Label>
                   <Input
                     className="mt-1 h-8 text-xs"
-                    placeholder="e.g. Copper Churn Q1 2026"
+                    placeholder="e.g. Customer Churn Q1 2026"
                     value={uploadName}
                     onChange={e => setUploadName(e.target.value)}
                     data-testid="input-dataset-name"

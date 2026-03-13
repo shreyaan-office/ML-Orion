@@ -51,7 +51,7 @@ function App() {
             <div className="flex flex-col flex-1 min-w-0">
               <header className="flex items-center gap-2 p-2 border-b shrink-0">
                 <SidebarTrigger data-testid="button-sidebar-toggle" />
-                <span className="text-xs text-muted-foreground">Copper Churn Intelligence Platform</span>
+                <span className="text-xs text-muted-foreground">Customer Churn Intelligence Platform</span>
               </header>
               <main className="flex-1 overflow-auto">
                 <Router />
