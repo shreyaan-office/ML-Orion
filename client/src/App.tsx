@@ -20,10 +20,12 @@ import OrionOutcomes from "@/pages/orion-outcomes";
 import OrionGovernance from "@/pages/orion-governance";
 import LandingPage from "@/pages/landing";
 import UseCaseDemo from "@/pages/use-case-demo";
+import DemoOrionPage from "@/pages/demo-orion";
 
 function SidebarRouter() {
   return (
     <Switch>
+      <Route path="/demo/:industry/:useCase/orion/:page" component={DemoOrionPage} />
       <Route path="/demo/:industry/:useCase/:section" component={UseCaseDemo} />
       <Route path="/demo/:industry/:useCase" component={UseCaseDemo} />
       <Route path="/" component={Dashboard} />

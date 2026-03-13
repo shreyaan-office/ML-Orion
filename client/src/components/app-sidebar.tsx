@@ -266,32 +266,44 @@ export function AppSidebar() {
         )}
 
         {/* ── ML ORION — always visible ── */}
-        <Collapsible defaultOpen={location.startsWith("/orion/")}>
-          <SidebarGroup>
-            <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
-              <SidebarGroupLabel className="flex-1 text-left">ML Orion</SidebarGroupLabel>
-              <ChevronDown className="w-3 h-3 text-muted-foreground mr-2" />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {orionItems.map((item, idx) => (
-                    <SidebarMenuItem key={item.title}>
-                      <SidebarMenuButton asChild data-active={location === item.url}
-                        data-testid={`nav-orion-${item.title.toLowerCase().replace(/[\s&]+/g, '-')}`}>
-                        <Link href={item.url}>
-                          <item.icon className="w-4 h-4" />
-                          <span>{item.title}</span>
-                          <span className="ml-auto text-[9px] text-muted-foreground font-mono">{String(idx + 1).padStart(2, '0')}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </CollapsibleContent>
-          </SidebarGroup>
-        </Collapsible>
+        {(() => {
+          const orionBase = isDemoPage
+            ? `/demo/${demoIndustryId}/${demoUseCaseId}/orion`
+            : `/orion`;
+          const resolvedOrionItems = orionItems.map(item => ({
+            ...item,
+            url: `${orionBase}/${item.url.replace("/orion/", "")}`,
+          }));
+          const isOrionActive = location.startsWith("/orion/") || location.includes("/orion/");
+          return (
+            <Collapsible defaultOpen={isOrionActive}>
+              <SidebarGroup>
+                <CollapsibleTrigger className="flex items-center justify-between gap-1 w-full">
+                  <SidebarGroupLabel className="flex-1 text-left">ML Orion</SidebarGroupLabel>
+                  <ChevronDown className="w-3 h-3 text-muted-foreground mr-2" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {resolvedOrionItems.map((item, idx) => (
+                        <SidebarMenuItem key={item.title}>
+                          <SidebarMenuButton asChild data-active={location === item.url}
+                            data-testid={`nav-orion-${item.title.toLowerCase().replace(/[\s&]+/g, '-')}`}>
+                            <Link href={item.url}>
+                              <item.icon className="w-4 h-4" />
+                              <span>{item.title}</span>
+                              <span className="ml-auto text-[9px] text-muted-foreground font-mono">{String(idx + 1).padStart(2, '0')}</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </CollapsibleContent>
+              </SidebarGroup>
+            </Collapsible>
+          );
+        })()}
       </SidebarContent>
 
       <SidebarFooter className="p-3">

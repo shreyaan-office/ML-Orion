@@ -513,7 +513,18 @@ function ImpactSection({ tab, useCase, industryColor }: { tab: TabDef | undefine
 }
 
 /* ── ML ORION PANEL (always shown at bottom of analytics sections) ── */
-function OrionPanel({ useCase }: { useCase: any }) {
+const ORION_QUICK_LINKS = [
+  { label: "ML Overview", page: "overview" },
+  { label: "Data Hub", page: "data" },
+  { label: "Experiments", page: "experiments" },
+  { label: "Deploy", page: "deploy" },
+  { label: "Outcomes", page: "outcomes" },
+  { label: "Governance", page: "governance" },
+];
+
+function OrionPanel({ useCase, industryId, useCaseId }: { useCase: any; industryId: string; useCaseId: string }) {
+  const [, navigate] = useWouterLocation();
+  const orionBase = `/demo/${industryId}/${useCaseId}/orion`;
   return (
     <Card className="border border-yellow-500/20 bg-yellow-500/3">
       <CardHeader className="pb-2">
@@ -553,6 +564,21 @@ function OrionPanel({ useCase }: { useCase: any }) {
                 </li>
               ))}
             </ul>
+          </div>
+        </div>
+        {/* Quick links to demo orion pages */}
+        <div className="mt-4 pt-3 border-t border-yellow-500/15">
+          <div className="text-[10px] text-muted-foreground uppercase tracking-wider mb-2">Explore in ML Orion</div>
+          <div className="flex flex-wrap gap-1.5">
+            {ORION_QUICK_LINKS.map(link => (
+              <button
+                key={link.page}
+                onClick={() => navigate(`${orionBase}/${link.page}`)}
+                className="text-[9px] px-2 py-1 rounded border border-yellow-500/30 bg-yellow-500/8 text-yellow-400 hover:bg-yellow-500/15 transition-colors"
+              >
+                {link.label}
+              </button>
+            ))}
           </div>
         </div>
       </CardContent>
@@ -639,25 +665,25 @@ export default function UseCaseDemo() {
       {section === "analytics" && (
         <>
           <AnalyticsSection tab={sectionConfig[0].tab} useCase={useCase} industryColor={meta.color} />
-          <OrionPanel useCase={useCase} />
+          <OrionPanel useCase={useCase} industryId={industryId ?? ""} useCaseId={useCaseId ?? ""} />
         </>
       )}
       {section === "risk" && (
         <>
           <RiskSection tab={sectionConfig[1].tab} useCase={useCase} industryColor={meta.color} />
-          <OrionPanel useCase={useCase} />
+          <OrionPanel useCase={useCase} industryId={industryId ?? ""} useCaseId={useCaseId ?? ""} />
         </>
       )}
       {section === "actions" && (
         <>
           <ActionsSection tab={sectionConfig[2].tab} useCase={useCase} industryColor={meta.color} />
-          <OrionPanel useCase={useCase} />
+          <OrionPanel useCase={useCase} industryId={industryId ?? ""} useCaseId={useCaseId ?? ""} />
         </>
       )}
       {section === "impact" && (
         <>
           <ImpactSection tab={sectionConfig[3].tab} useCase={useCase} industryColor={meta.color} />
-          <OrionPanel useCase={useCase} />
+          <OrionPanel useCase={useCase} industryId={industryId ?? ""} useCaseId={useCaseId ?? ""} />
         </>
       )}
     </div>
