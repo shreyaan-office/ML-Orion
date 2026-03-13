@@ -131,7 +131,7 @@ export default function OrionExperiments() {
     if (source === "dataset" && !selectedDatasetId) return toast({ title: "Select a dataset", variant: "destructive" });
     if (source === "dataset") {
       const ds = datasets.find((d: any) => d.id === Number(selectedDatasetId));
-      if (!ds?.qualityReport) return toast({ title: "Run quality check on this dataset first (Data Hub)", variant: "destructive" });
+      if (!ds) return toast({ title: "Dataset not found", variant: "destructive" });
     }
 
     setIsTraining(true);
@@ -156,7 +156,7 @@ export default function OrionExperiments() {
     }
   };
 
-  const trainableDatasets = datasets.filter((d: any) => d.qualityReport);
+  const trainableDatasets = datasets.filter((d: any) => d.rowCount > 0);
   const algInfo = ALGORITHMS.find(a => a.value === algorithm);
 
   const featureData = selectedModel
@@ -251,7 +251,7 @@ export default function OrionExperiments() {
                     </SelectContent>
                   </Select>
                   {trainableDatasets.length === 0 && (
-                    <p className="text-xs text-amber-600 mt-1">Upload a dataset in Data Hub and run quality check first.</p>
+                    <p className="text-xs text-amber-600 mt-1">Upload a dataset in Data Hub first.</p>
                   )}
                 </div>
               )}
